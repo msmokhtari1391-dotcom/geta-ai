@@ -1,0 +1,78 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environments
+.venv/
+venv/
+ENV/
+env/
+pythonenv*
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm
+.eslintcache
+
+# Secrets & Config
+.env
+.env.*
+*.pem
+*.key
+desktop_app/assets/relay.bin
+
+# Desktop App Build artifacts & Installers
+desktop_app/build/
+desktop_app/build_setup/
+desktop_app/dist/
+*.exe
+*.spec.bak
+*.spec
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs and databases
+*.log
+data/*.db
+data/*.sqlite*
+*.tmp
+
+# Media/Archives (Optional, but often heavy)
+*.zip
+*.rar
+*.7z
+*.mp4
+*.wav
+*.mp3

@@ -1,0 +1,2070 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Geta Desktop Studio</title>
+<style>
+  :root {
+    --bg: #000000;
+    --elevated: #0b0c10;
+    --glass: rgba(19, 21, 28, 0.78);
+    --surface: rgba(255, 255, 255, 0.04);
+    --surface-hover: rgba(255, 255, 255, 0.08);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --text: #f1f3f4;
+    --sub: #9aa0a6;
+    --muted: #6e737a;
+    --blue: #4c8df6;
+    --grad: linear-gradient(135deg, #4285f4 0%, #9b72cb 50%, #d96570 100%);
+    --glow: radial-gradient(ellipse at 55% 100%, rgba(28, 56, 115, 0.36) 0%, rgba(12, 20, 44, 0.16) 48%, transparent 80%);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', 'Vazirmatn', 'Segoe UI', system-ui, sans-serif;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  html[dir="rtl"] body {
+    font-family: 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif;
+  }
+  .ambient { position: fixed; inset: 0; pointer-events: none; background: var(--glow); z-index: 0; }
+  .shell { position: relative; z-index: 1; display: flex; height: 100vh; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 256px;
+    background: rgba(11, 12, 16, 0.94);
+    border-inline-end: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 18px 14px;
+    gap: 6px;
+    backdrop-filter: blur(22px);
+  }
+  .brand {
+    display: flex; align-items: center; gap: 11px; padding: 4px 6px 14px;
+  }
+  .brand img { width: 34px; height: 34px; border-radius: 10px; }
+  .brand-name { font-size: 17px; font-weight: 800; letter-spacing: -0.3px; }
+  .brand-tag {
+    font-size: 10.5px; font-weight: 700; color: #93c5fd;
+    background: rgba(76, 141, 246, 0.14); border: 1px solid rgba(76, 141, 246, 0.3);
+    padding: 2px 8px; border-radius: 999px; margin-inline-start: auto;
+  }
+  .btn-ai {
+    width: 100%; border: none; border-radius: 999px; padding: 11px 14px;
+    background: var(--grad); color: #fff; font-family: inherit;
+    font-size: 13px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    margin-bottom: 10px; transition: transform .16s var(--ease), filter .16s;
+  }
+  .btn-ai:hover { transform: translateY(-1px); filter: brightness(1.08); }
+  .hotkey-hint { font-size: 10.5px; opacity: 0.85; background: rgba(0,0,0,0.28); padding: 1px 7px; border-radius: 999px; font-family: 'Inter', monospace; }
+
+  .nav-btn {
+    width: 100%; border: 1px solid transparent; background: transparent; color: var(--sub);
+    border-radius: 13px; padding: 10px 12px; font-family: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; gap: 10px; text-align: start;
+    transition: all .18s var(--ease);
+  }
+  .nav-btn svg { width: 17px; height: 17px; flex-shrink: 0; opacity: 0.82; }
+  .nav-btn:hover { background: var(--surface-hover); color: #fff; }
+  .nav-btn.active {
+    background: rgba(76, 141, 246, 0.15); border-color: rgba(76, 141, 246, 0.36); color: #dbeafe;
+  }
+  .nav-btn.active svg { opacity: 1; color: #93c5fd; }
+
+  .sys-box {
+    margin-top: auto; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px;
+    font-size: 11.5px; color: var(--sub);
+  }
+  .sys-row { display: flex; justify-content: space-between; font-family: 'Inter', monospace; }
+  .sys-row b { color: #e2e8f0; }
+
+  /* Main Area */
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar {
+    height: 60px; padding: 0 26px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border); background: rgba(0,0,0,0.45); backdrop-filter: blur(14px);
+  }
+  .topbar-title { font-size: 15.5px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+  .topbar-right { display: flex; align-items: center; gap: 10px; }
+
+  .lang-pill {
+    display: inline-flex; background: rgba(255,255,255,0.05); border: 1px solid var(--border-strong);
+    border-radius: 999px; padding: 3px; gap: 2px;
+  }
+  .lang-pill button {
+    border: none; background: transparent; color: var(--sub); padding: 4px 11px; border-radius: 999px;
+    font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: all .15s;
+  }
+  .lang-pill button.active { background: var(--blue); color: #fff; }
+
+  .toast {
+    font-size: 12px; color: #a7f3d0; background: rgba(16,185,129,0.14);
+    border: 1px solid rgba(16,185,129,0.34); padding: 5px 12px; border-radius: 999px;
+    opacity: 0; transition: opacity .22s;
+  }
+  .toast.show { opacity: 1; }
+
+  .scroll { flex: 1; overflow-y: auto; padding: 24px 28px 36px; }
+  .scroll::-webkit-scrollbar { width: 7px; }
+  .scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 999px; }
+
+  .pane { display: none; flex-direction: column; gap: 18px; max-width: 1000px; margin: 0 auto; }
+  .pane.active { display: flex; }
+
+  .card {
+    background: var(--glass); border: 1px solid var(--border); border-radius: 22px; padding: 20px;
+    backdrop-filter: blur(22px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+  }
+  .card-hdr { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .card-title { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 9px; }
+
+  /* Switches & Pills */
+  .switch { position: relative; display: inline-block; width: 44px; height: 24px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0; background: #272a34; border-radius: 999px;
+    transition: .2s; border: 1px solid rgba(255,255,255,0.12);
+  }
+  .slider:before {
+    position: absolute; content: ""; height: 18px; width: 18px; left: 2px; bottom: 2px;
+    background: #fff; border-radius: 50%; transition: .2s;
+  }
+  .switch input:checked + .slider { background: var(--blue); }
+  .switch input:checked + .slider:before { transform: translateX(20px); }
+
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .pill {
+    border: 1px solid var(--border); background: var(--surface); color: var(--sub);
+    padding: 7px 14px; border-radius: 999px; font-family: inherit; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: all .16s var(--ease);
+  }
+  .pill:hover { background: var(--surface-hover); color: #fff; }
+  .pill.active { background: rgba(76,141,246,0.22); border-color: rgba(76,141,246,0.65); color: #fff; }
+
+  /* Gallery */
+  .theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 14px; }
+  .t-card {
+    position: relative; border-radius: 18px; overflow: hidden; border: 2px solid rgba(255,255,255,0.1);
+    cursor: pointer; background: #090a0e; transition: transform .18s var(--ease), border-color .18s;
+  }
+  .t-card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.28); }
+  .t-card.active { border-color: var(--blue); box-shadow: 0 0 22px rgba(76,141,246,0.34); }
+  .t-card img { width: 100%; height: 144px; object-fit: cover; display: block; }
+  .t-card .sheen {
+    position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(135deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.02) 45%, transparent 72%);
+  }
+  .t-card .lbl {
+    padding: 9px 12px; font-size: 12.5px; font-weight: 700; display: flex; justify-content: space-between;
+    background: rgba(8,10,14,0.92);
+  }
+
+  .mkt-preview {
+    width: 100%; max-height: 150px; object-fit: cover; border-radius: 16px;
+    border: 1px solid var(--border); margin-bottom: 14px; display: block;
+  }
+
+  .grid-ctrl { display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 11px; }
+  .ctrl {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    font-size: 12.5px; font-weight: 500;
+  }
+  .ctrl .val { font-family: 'Inter', monospace; font-size: 11.5px; color: #93c5fd; min-width: 38px; text-align: end; }
+  input[type="range"] { accent-color: var(--blue); width: 104px; cursor: pointer; }
+  input[type="text"], input[type="number"], input[type="time"], select {
+    background: #101218; color: var(--text); border: 1px solid var(--border-strong);
+    border-radius: 11px; padding: 8px 11px; font-family: inherit; font-size: 12.5px; outline: none;
+  }
+  input:focus { border-color: var(--blue); }
+
+  .btn-p {
+    border: none; border-radius: 11px; padding: 9px 16px; background: var(--grad); color: #fff;
+    font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }
+  .btn-s {
+    border: 1px solid var(--border-strong); border-radius: 11px; padding: 8px 14px;
+    background: var(--surface); color: var(--text); font-family: inherit; font-size: 12.5px;
+    font-weight: 600; cursor: pointer; transition: background .15s;
+  }
+  .btn-s:hover { background: var(--surface-hover); }
+  .btn-d {
+    border: 1px solid rgba(239,68,68,0.4); border-radius: 11px; padding: 8px 14px;
+    background: rgba(239,68,68,0.14); color: #fecaca; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+
+  /* Wallpaper & Lists */
+  .list { display: flex; flex-direction: column; gap: 9px; }
+  .row-item {
+    display: flex; align-items: center; gap: 12px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 15px; padding: 10px 14px; font-size: 12.5px;
+  }
+  .slot-thumb { width: 82px; height: 46px; border-radius: 10px; object-fit: cover; background: rgba(255,255,255,0.05); border: 1px solid var(--border); flex-shrink: 0; }
+  .ellipsis { flex: 1; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Power Tiles */
+  .tile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+  .tile {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 15px;
+    cursor: pointer; text-align: start; color: var(--text); font-family: inherit;
+    font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 10px;
+    transition: all .18s var(--ease);
+  }
+  .tile:hover { background: rgba(76,141,246,0.15); border-color: rgba(76,141,246,0.42); transform: translateY(-2px); }
+
+  .focus-num {
+    font-family: 'Inter', monospace; font-size: 40px; font-weight: 800;
+    background: var(--grad); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+
+  /* Launchers grid */
+  .launcher-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+  .launcher-chip {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+</style>
+</head>
+<body>
+<div class="ambient"></div>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="geta_logo.png" alt="Geta">
+      <div>
+        <div class="brand-name">Geta</div>
+        <div style="font-size:11px;color:var(--sub)" data-i18n="suiteSub">Desktop Suite</div>
+      </div>
+      <span class="brand-tag">PRO</span>
+    </div>
+
+    <button class="btn-ai" onclick="openGetaChat()">
+      <span data-i18n="openGeta">✦ Open Geta AI</span>
+      <span class="hotkey-hint">Alt+G</span>
+    </button>
+
+    <button class="nav-btn active" data-tab="widgets" onclick="switchTab('widgets')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span data-i18n="navWidgets">Liquid Widgets</span>
+    </button>
+    <button class="nav-btn" data-tab="jarvis" onclick="switchTab('jarvis')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+      <span data-i18n="navJarvis">Geta Assistant</span>
+    </button>
+    <button class="nav-btn" data-tab="var" onclick="switchTab('var')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>
+      <span data-i18n="navVar">VAR Replay</span>
+    </button>
+    <button class="nav-btn" data-tab="webcam" onclick="switchTab('webcam')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+      <span data-i18n="navWebcam">Hand Control</span>
+    </button>
+    <button class="nav-btn" data-tab="wallpaper" onclick="switchTab('wallpaper')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>
+      <span data-i18n="navWallpaper">Wallpaper 7×5</span>
+    </button>
+    <button class="nav-btn" data-tab="power" onclick="switchTab('power')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      <span data-i18n="navPower">Windows Power</span>
+    </button>
+    <button class="nav-btn" data-tab="tools" onclick="switchTab('tools')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <span data-i18n="navTools">Vault & Wi-Fi</span>
+    </button>
+    <button class="nav-btn" data-tab="settings" onclick="switchTab('settings')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+      <span data-i18n="navSettings">System & Cloud</span>
+    </button>
+
+    <div class="sys-box">
+      <div class="sys-row"><span>CPU</span><b id="mCpu">--%</b></div>
+      <div class="sys-row"><span>RAM</span><b id="mRam">--</b></div>
+      <div class="sys-row"><span>NET</span><b id="mNet">--</b></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title" id="pageHeader">Liquid Widgets</div>
+      <div class="topbar-right">
+        <div class="toast" id="toastPill">Saved</div>
+        <div class="lang-pill">
+          <button id="btnLangEn" class="active" onclick="setLang('en')">EN</button>
+          <button id="btnLangFa" onclick="setLang('fa')">فا</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="scroll">
+      <!-- 1. WIDGETS -->
+      <section class="pane active" id="tab-widgets">
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="clockTitle">Clock Widget — Liquid Glass (3 Styles × 3 Themes)</div>
+            <label class="switch"><input type="checkbox" id="chkClockOn" onchange="saveWidgetPatch({clock_enabled:this.checked})"><span class="slider"></span></label>
+          </div>
+          <div class="pills" id="stylePills">
+            <button class="pill" data-style="style1" onclick="pickStyle('style1')" data-i18n="style1">Style 1 — Classic Glass</button>
+            <button class="pill" data-style="style2" onclick="pickStyle('style2')" data-i18n="style2">Style 2 — Wide Banner</button>
+            <button class="pill" data-style="style3" onclick="pickStyle('style3')" data-i18n="style3">Style 3 — Square Edition</button>
+          </div>
+          <div class="theme-grid" id="themeGrid"></div>
+          <div class="grid-ctrl">
+            <div class="ctrl"><span data-i18n="lblSize">Size</span><input type="range" id="rngClockScale" min="70" max="145" oninput="setScale('clock_scale','valClockScale',this.value)"><span class="val" id="valClockScale">100%</span></div>
+            <div class="ctrl"><span data-i18n="lblLiquid">Liquid Glass</span><input type="range" id="rngLiquid" min="20" max="125" oninput="setPct('clock_liquid','valClockLiq',this.value)"><span class="val" id="valClockLiq">85%</span></div>
+            <div class="ctrl"><span data-i18n="lblOpacity">Opacity</span><input type="range" id="rngOpacity" min="50" max="100" oninput="setPct('clock_opacity','valClockOp',this.value)"><span class="val" id="valClockOp">94%</span></div>
+            <div class="ctrl"><span data-i18n="lbl24h">24-Hour Clock</span><label class="switch"><input type="checkbox" id="chk24h" onchange="saveWidgetPatch({clock_24h:this.checked})"><span class="slider"></span></label></div>
+            <div class="ctrl"><span data-i18n="lblOnTop">Always on Top</span><label class="switch"><input type="checkbox" id="chkClockTop" onchange="saveWidgetPatch({clock_on_top:this.checked})"><span class="slider"></span></label></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="marketTitle">Live Market Widget — 4 Themes (USD · Gold · USDT · BTC)</div>
+            <label class="switch"><input type="checkbox" id="chkMarketOn" onchange="saveWidgetPatch({market_enabled:this.checked})"><span class="slider"></span></label>
+          </div>
+          <div class="theme-grid" id="mktThemeGrid" style="grid-template-columns:repeat(2,1fr)"></div>
+          <div class="grid-ctrl">
+            <div class="ctrl"><span data-i18n="lblSize">Size</span><input type="range" id="rngMktScale" min="70" max="145" oninput="setScale('market_scale','valMktScale',this.value)"><span class="val" id="valMktScale">100%</span></div>
+            <div class="ctrl"><span data-i18n="lblLiquid">Liquid Glass</span><input type="range" id="rngMktLiquid" min="20" max="125" oninput="setPct('market_liquid','valMktLiq',this.value)"><span class="val" id="valMktLiq">95%</span></div>
+            <div class="ctrl"><span data-i18n="lblOpacity">Opacity</span><input type="range" id="rngMktOpacity" min="50" max="100" oninput="setPct('market_opacity','valMktOp',this.value)"><span class="val" id="valMktOp">94%</span></div>
+            <div class="ctrl"><span data-i18n="lblRefresh">Refresh (sec)</span><input type="number" id="numRefresh" min="15" max="600" style="width:80px" onchange="saveWidgetPatch({market_refresh_sec:+this.value})"></div>
+            <div class="ctrl"><span data-i18n="lblOnTop">Always on Top</span><label class="switch"><input type="checkbox" id="chkMarketTop" onchange="saveWidgetPatch({market_on_top:this.checked})"><span class="slider"></span></label></div>
+            <div class="ctrl"><span data-i18n="lblUpdate">Live Sync</span><button class="btn-s" onclick="refreshMarket()" data-i18n="btnRefresh">↻ Refresh</button></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="sysTitle">System Monitor Widget (CPU · RAM · Disk · Net)</div>
+            <label class="switch"><input type="checkbox" id="chkSysOn" onchange="saveWidgetPatch({sysmon_enabled:this.checked})"><span class="slider"></span></label>
+          </div>
+          <div class="grid-ctrl">
+            <div class="ctrl"><span data-i18n="lblSize">Size</span><input type="range" id="rngSysScale" min="70" max="145" oninput="setScale('sysmon_scale','valSysScale',this.value)"><span class="val" id="valSysScale">100%</span></div>
+            <div class="ctrl"><span data-i18n="lblLiquid">Liquid Glass</span><input type="range" id="rngSysLiquid" min="20" max="125" oninput="setPct('sysmon_liquid','valSysLiq',this.value)"><span class="val" id="valSysLiq">95%</span></div>
+            <div class="ctrl"><span data-i18n="lblOpacity">Opacity</span><input type="range" id="rngSysOpacity" min="50" max="100" oninput="setPct('sysmon_opacity','valSysOp',this.value)"><span class="val" id="valSysOp">92%</span></div>
+            <div class="ctrl"><span data-i18n="lblOnTop">Always on Top</span><label class="switch"><input type="checkbox" id="chkSysTop" onchange="saveWidgetPatch({sysmon_on_top:this.checked})"><span class="slider"></span></label></div>
+            <div class="ctrl"><span data-i18n="lblLayout">Positions</span><button class="btn-s" onclick="resetPositions()" data-i18n="btnResetPos">Reset Layout</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. WALLPAPER 7x5 -->
+      <section class="pane" id="tab-wallpaper">
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="wpTitle">Wallpaper Scheduler (7 Days × 5 Slots)</div>
+            <div style="display:flex;align-items:center;gap:12px;">
+              <button class="btn-s" onclick="shuffleWallpaper()" data-i18n="btnShuffle">Shuffle</button>
+              <label class="switch"><input type="checkbox" id="chkWpOn" onchange="toggleWpMaster(this.checked)"><span class="slider"></span></label>
+            </div>
+          </div>
+          <div class="pills" id="dayPills"></div>
+          <div class="list" id="slotList"></div>
+        </div>
+      </section>
+
+      <!-- 3. WINDOWS POWER -->
+      <section class="pane" id="tab-power">
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="quickActionsTitle">Windows Quick Actions</div>
+            <button class="btn-p" onclick="cleanTempNow()" data-i18n="btnCleanTemp">Clean %TEMP%</button>
+          </div>
+          <div class="tile-grid">
+            <button class="tile" onclick="quickWin('lock')" data-i18n="actLock">🔒 Lock PC</button>
+            <button class="tile" onclick="quickWin('sleep')" data-i18n="actSleep">🌙 Sleep</button>
+            <button class="tile" onclick="quickWin('screen_off')" data-i18n="actScreenOff">🖥️ Screen Off</button>
+            <button class="tile" onclick="quickWin('toggle_win_theme')" data-i18n="actTheme">🌓 Dark / Light</button>
+            <button class="tile" onclick="quickWin('flush_dns')" data-i18n="actDns">🌐 Flush DNS</button>
+            <button class="tile" onclick="quickWin('empty_bin')" data-i18n="actBin">🗑️ Empty Recycle Bin</button>
+            <button class="tile" onclick="quickWin('taskmgr')" data-i18n="actTask">📈 Task Manager</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="shutTitle">Shutdown Timer</div>
+            <button class="btn-d" onclick="abortShutdown()" data-i18n="btnCancel">Cancel</button>
+          </div>
+          <div class="pills" style="margin-bottom:0;">
+            <button class="btn-s" onclick="setShutdown(15)">15m</button>
+            <button class="btn-s" onclick="setShutdown(30)">30m</button>
+            <button class="btn-s" onclick="setShutdown(60)">1h</button>
+            <button class="btn-s" onclick="setShutdown(120)">2h</button>
+            <input type="number" id="customShutMin" value="45" min="1" max="1440" style="width:76px">
+            <button class="btn-p" onclick="setShutdown(+document.getElementById('customShutMin').value)" data-i18n="btnSet">Set</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="focusTitle">Focus Timer</div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-p" onclick="startFocus(25)">25m</button>
+              <button class="btn-s" onclick="startFocus(45)">45m</button>
+              <button class="btn-d" onclick="stopFocus()" data-i18n="btnReset">Reset</button>
+            </div>
+          </div>
+          <div class="focus-num" id="focusClock">25:00</div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="launchTitle">Quick App Launchers</div>
+            <button class="btn-p" onclick="addLauncher()" data-i18n="btnAddApp">+ Add App</button>
+          </div>
+          <div class="launcher-grid" id="launcherGrid"></div>
+        </div>
+      </section>
+
+      <!-- 4. VAULT & WI-FI -->
+      <section class="pane" id="tab-tools">
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="notesTitle">Quick Notes & Clipboard</div>
+            <button class="btn-s" onclick="grabClipboard()" data-i18n="btnGrabClip">Paste Clipboard</button>
+          </div>
+          <div style="display:flex;gap:10px;margin-bottom:12px;">
+            <input type="text" id="inpNote" data-i18n-ph="phNote" placeholder="Type snippet or prompt..." style="flex:1">
+            <button class="btn-p" onclick="addNote()" data-i18n="btnSave">Save</button>
+          </div>
+          <div class="list" id="notesList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="wifiTitle">Saved Wi-Fi Passwords</div>
+            <button class="btn-p" onclick="loadWifi()" data-i18n="btnScanWifi">Show Saved Wi-Fi</button>
+          </div>
+          <div class="list" id="wifiList"></div>
+        </div>
+      </section>
+
+      <!-- 5. SETTINGS & STARTUP -->
+      <section class="pane" id="tab-settings">
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="srvTitle">Geta Cloud & Startup</div>
+            <button class="btn-s" onclick="testMainServer()" data-i18n="btnTestConn">Test Connection</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <input type="text" id="inpMainUrl" style="width:100%" placeholder="https://ai-geta.vercel.app">
+            <div class="grid-ctrl">
+              <div class="ctrl"><span data-i18n="lblSettingsJarvisOn">Enable Geta Assistant (Voice &amp; Alt+Space)</span><label class="switch"><input type="checkbox" id="chkSettingsJarvisOn" onchange="saveJarvisPatch({enabled:this.checked})"><span class="slider"></span></label></div>
+              <div class="ctrl"><span data-i18n="lblAutorun">Launch on Windows Startup</span><label class="switch"><input type="checkbox" id="chkAutorun"><span class="slider"></span></label></div>
+              <div class="ctrl"><span data-i18n="lblTray">Keep Active in System Tray</span><label class="switch"><input type="checkbox" id="chkTray"><span class="slider"></span></label></div>
+              <div class="ctrl"><span data-i18n="lblHotkey">Global Shortcut</span><b style="font-family:Inter,monospace;color:#93c5fd">Alt + G</b></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;">
+              <button class="btn-p" onclick="saveSettings()" data-i18n="btnSaveSettings">Save Settings</button>
+              <span id="srvMsg" style="font-size:12.5px;color:#93c5fd;"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="startupTitle">Windows Startup Programs (HKCU)</div>
+          </div>
+          <div class="list" id="startupList"></div>
+        </div>
+      </section>
+
+      <!-- 6. GETA ASSISTANT VOICE & OFFLINE COMMANDS -->
+      <section class="pane" id="tab-jarvis">
+        <div class="card" style="border-color:rgba(239,68,68,.32);background:linear-gradient(135deg,rgba(18,6,9,.88),rgba(8,4,6,.92));">
+          <div class="card-hdr">
+            <div class="card-title" style="color:#fecdd3;" data-i18n="jarvisTitle">Geta Assistant — Dynamic Island (Red &amp; Black)</div>
+            <button class="btn-p" style="background:linear-gradient(135deg,#b91c1c,#ef4444);border-color:rgba(254,202,202,.3);" onclick="summonJarvis()" data-i18n="btnSummonJarvis">🎙 Open Dynamic Island (Alt+Space)</button>
+          </div>
+          <div class="grid-ctrl" style="margin-bottom:14px;">
+            <div class="ctrl"><span data-i18n="lblJarvisOn">Enable Always-On Voice</span><label class="switch"><input type="checkbox" id="chkJarvisOn" onchange="saveJarvisPatch({enabled:this.checked})"><span class="slider"></span></label></div>
+            <div class="ctrl"><span data-i18n="lblDefaultGeta">Built-in Wake Phrase ("Hey Geta / هی گتا")</span><label class="switch"><input type="checkbox" id="chkDefaultGeta" onchange="saveJarvisPatch({default_geta_wake:this.checked})"><span class="slider"></span></label></div>
+            <div class="ctrl"><span data-i18n="lblVoiceOut">Spoken AI Reply (Text Fallback)</span><label class="switch"><input type="checkbox" id="chkVoiceReply" onchange="saveJarvisPatch({voice_reply:this.checked})"><span class="slider"></span></label></div>
+            <div class="ctrl"><span data-i18n="lblJarvisVoice">AI Voice Style</span><select id="selJarvisVoice" onchange="saveJarvisPatch({voice_name:this.value})"><option value="Aoede">Aoede (Natural Tehran)</option><option value="Charon">Charon (Calm Deep)</option><option value="Kore">Kore (Clear)</option><option value="Puck">Puck (Energetic)</option><option value="Fenrir">Fenrir (Classic)</option></select></div>
+            <div class="ctrl"><span data-i18n="lblAutoClose">Auto-Close Idle (sec)</span><input type="number" id="numJarvisClose" min="5" max="120" style="width:76px" onchange="saveJarvisPatch({auto_close_sec:+this.value})"></div>
+            <div class="ctrl"><span data-i18n="lblWakeSens">Match Sensitivity</span><input type="range" id="rngWakeSens" min="20" max="42" oninput="setJarvisSens(this.value)"><span class="val" id="valWakeSens">30%</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="wakeTrainTitle">Custom Wake Voice ("Hey Geta / هی گتا")</div>
+            <span id="wakeSampleBadge" style="font-size:12px;color:#fca5a5;font-weight:700;">0 samples saved</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--sub);line-height:1.6;margin-bottom:12px;" data-i18n="wakeTrainDesc">Record your voice saying "Hey Geta / هی گتا" 2–3 times so Dynamic Island pops up without triggering during normal conversation.</p>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+            <input type="text" id="inpWakeLabel" style="min-width:210px;flex:1" value="Hey Geta / هی گتا" placeholder="Wake phrase (e.g. Hey Geta)">
+            <button class="btn-p" style="background:linear-gradient(135deg,#b91c1c,#ef4444);" id="btnRecWake" onclick="recordWakeSample()" data-i18n="btnRecWake">🎙 Record Wake Voice (1.6s)</button>
+            <button class="btn-d" onclick="clearWakeSamples()" data-i18n="btnClearWake">Clear Samples</button>
+          </div>
+          <div id="wakeTrainStatus" style="font-size:12.5px;color:#86efac;min-height:20px;"></div>
+        </div>
+
+        <div class="card" style="border-color:rgba(239,68,68,.26);">
+          <div class="card-hdr">
+            <div class="card-title" style="color:#fda4af;" data-i18n="offlineVoiceTitle">⚡ Offline Voice Commands (Works Without Internet)</div>
+            <span id="offCmdBadge" style="font-size:12px;color:#fca5a5;font-weight:700;">0 offline commands</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--sub);line-height:1.6;margin-bottom:12px;" data-i18n="offlineVoiceDesc">Choose any Windows task below, say your custom Persian/English phrase (e.g. "اسلیپ کن" or "کروم رو ببند"), and Geta executes it offline with zero internet.</p>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+            <select id="selOffAction" style="min-width:190px;" onchange="toggleOffParam()"></select>
+            <input type="text" id="inpOffParam" style="min-width:140px;display:none;" placeholder="نام برنامه (مثلاً telegram)">
+            <input type="text" id="inpOffLabel" style="min-width:160px;flex:1" placeholder="عبارت صوتی (مثلاً: کروم رو ببند)">
+            <button class="btn-p" style="background:linear-gradient(135deg,#991b1b,#dc2626);" id="btnRecOffCmd" onclick="recordOfflineCmd()" data-i18n="btnRecOffCmd">🎙 Record Offline Command</button>
+            <button class="btn-d" onclick="clearOfflineCmds()" data-i18n="btnClearOffCmds">Clear</button>
+          </div>
+          <div id="offCmdStatus" style="font-size:12px;color:#fca5a5;min-height:18px;margin-bottom:8px;"></div>
+          <div id="offCmdList" style="font-size:12px;color:var(--sub);margin-bottom:12px;"></div>
+          <div style="display:flex;gap:8px;align-items:center;padding-top:10px;border-top:1px solid rgba(255,255,255,.07);">
+            <input type="text" id="inpOffTest" style="flex:1" placeholder="تست سریع آفلاین (مثلاً: کروم رو باز کن / ویندوز رو اسلیپ کن / ساعت چنده)" onkeydown="if(event.key==='Enter')runOfflineTest()">
+            <button class="btn-s" id="btnTestOffText" onclick="runOfflineTest()" data-i18n="btnTestOffText">⚡ Run Offline</button>
+          </div>
+          <div id="offTestOut" style="font-size:12px;color:#86efac;min-height:16px;margin-top:6px;"></div>
+        </div>
+
+        <div class="card" style="border-color:rgba(239,68,68,.26);">
+          <div class="card-hdr">
+            <div class="card-title" style="color:#fda4af;" data-i18n="fileCmdTitle">📁 Custom Text Command → Open File / Program</div>
+            <span id="fileCmdBadge" style="font-size:12px;color:#fca5a5;font-weight:700;">0 rules</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--sub);line-height:1.6;margin-bottom:12px;" data-i18n="fileCmdDesc">Type any voice/text command (e.g. "جزوه فیزیک" or "open my project"), choose a file, and save OR record your voice (1.7s) so it also opens 100% offline with zero internet.</p>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+            <input type="text" id="inpFileCmdPhrase" style="min-width:190px;flex:1" placeholder="دستور (مثلاً: فایل پروژه یا جزوه ریاضی)">
+            <input type="text" id="inpFileCmdPath" style="min-width:210px;flex:1" placeholder="مسیر فایل انتخاب‌شده...">
+            <button class="btn-s" id="btnBrowseCmdFile" onclick="browseCmdFile()" data-i18n="btnBrowseCmdFile">📂 Choose File...</button>
+            <button class="btn-s" id="btnSaveFileCmd" onclick="saveFileCommand(false)" data-i18n="btnSaveFileCmd">➕ Save Command</button>
+            <button class="btn-p" style="background:linear-gradient(135deg,#991b1b,#dc2626);" id="btnSaveRecFileCmd" onclick="saveFileCommand(true)" data-i18n="btnSaveRecFileCmd">🎙 Save + Record Offline Voice (1.7s)</button>
+          </div>
+          <div id="fileCmdStatus" style="font-size:12px;color:#86efac;min-height:18px;margin-bottom:8px;"></div>
+          <div id="fileCmdList" style="font-size:12px;color:var(--sub);"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="jarvisCmdTitle">Built-In Offline &amp; Online Commands</div>
+          </div>
+          <div class="grid-ctrl">
+            <div class="ctrl"><span>🌐</span><span style="flex:1">"کروم / فتوشاپ / تلگرام رو باز کن" / "Open App"</span></div>
+            <div class="ctrl"><span>🛑</span><span style="flex:1">"تلگرام رو ببند" / "Close App"</span></div>
+            <div class="ctrl"><span>✍</span><span style="flex:1">"به ورد / نوت‌پد وصل شو" · "تایپ تموم شد"</span></div>
+            <div class="ctrl"><span>📝</span><span style="flex:1">"توی نوت‌پد بنویس ..." / "Write in Word: ..."</span></div>
+            <div class="ctrl"><span>🌙</span><span style="flex:1">"ویندوز رو اسلیپ / قفل کن" / "Sleep PC"</span></div>
+            <div class="ctrl"><span>🔊</span><span style="flex:1">"صدا رو زیاد/کم کن" / "Mute"</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. VAR (VISUAL ACTION REPLAY) -->
+      <section class="pane" id="tab-var">
+        <div class="card" style="border-color:rgba(239,68,68,.35);background:linear-gradient(135deg,rgba(18,6,9,.88),rgba(8,4,6,.92));">
+          <div class="card-hdr">
+            <div class="card-title" style="color:#fecdd3;" data-i18n="varTitle">⏺ VAR — Visual Action Replay (Alt+N / Alt+M)</div>
+            <span id="varStateBadge" style="font-size:12px;color:#fca5a5;font-weight:700;">Idle</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--sub);line-height:1.7;margin-bottom:14px;" data-i18n="varDesc">Press Alt+N anywhere to start VAR: Geta snapshots all currently open apps (e.g. Telegram, Chrome) and records every mouse move, click, scroll, and keystroke. Press Alt+M to stop and save (max 20 MB per file). When replayed, Geta re-opens those apps and repeats your exact actions.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <button class="btn-p" style="background:linear-gradient(135deg,#b91c1c,#ef4444);" onclick="startVarRecord()" data-i18n="btnVarStart">⏺ Start VAR (Alt+N)</button>
+            <button class="btn-d" onclick="stopVarRecord()" data-i18n="btnVarStop">■ Stop &amp; Save / Abort (Alt+M)</button>
+            <button class="btn-s" onclick="refreshVarUI()">↻ Refresh</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="varSavedTitle">Saved VAR Recordings (Editable &amp; ≤ 20 MB Each)</div>
+            <span id="varCountBadge" style="font-size:12px;color:var(--sub);">0 saved</span>
+          </div>
+          <div id="varList" style="display:flex;flex-direction:column;gap:10px;"></div>
+        </div>
+      </section>
+
+      <!-- 8. OFFLINE WEBCAM HAND GESTURE CONTROL -->
+      <section class="pane" id="tab-webcam">
+        <div class="card" style="border-color:rgba(239,68,68,.35);background:linear-gradient(135deg,rgba(18,6,9,.90),rgba(8,4,6,.94));">
+          <div class="card-hdr">
+            <div class="card-title" style="color:#fecdd3;" data-i18n="webcamTitle">✋ Offline Background Hand-Gesture Control (Alt+9)</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <button class="btn-s" id="btnStartWizard" onclick="startCalibrationWizard()" style="font-size:11.5px;padding:5px 11px;border-color:rgba(239,68,68,.48);color:#fecdd3;" data-i18n="btnStartWizard">🧭 کالیبراسیون گام‌به‌گام دست</button>
+              <span id="webcamStateBadge" style="font-size:12px;color:#fca5a5;font-weight:700;">Off</span>
+              <label class="switch"><input type="checkbox" id="chkWebcamOn" onchange="saveWebcamPatch({enabled:this.checked})"><span class="slider"></span></label>
+            </div>
+          </div>
+          <p style="font-size:12.5px;color:var(--sub);line-height:1.7;margin-bottom:14px;" data-i18n="webcamDesc">100% Offline &amp; Dual-Hand 82-Point Tracking: supports 1 hand OR 2 simultaneous hands (e.g. Right moves mouse while Left clicks/scrolls, or 2-hand Air Pinch Zoom). Zero camera shown on desktop; turns camera hardware completely OFF when disabled.</p>
+
+          <!-- Guided Interactive 5-Step Calibration Wizard (auto-opens on first visit or via button) -->
+          <div id="webcamWizardCard" style="display:none;margin-bottom:14px;padding:14px;border-radius:14px;border:1px solid rgba(248,113,113,.55);background:linear-gradient(135deg,rgba(45,10,16,.92),rgba(14,5,8,.96));">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="wizStepBadge" style="font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(239,68,68,.28);color:#fecaca;font-weight:800;">مرحله ۱ از ۵</span>
+                <strong id="wizTitle" style="font-size:14px;color:#fff1f2;">✊ مشت بسته (استراحت / توقف)</strong>
+              </div>
+              <button class="btn-s" onclick="closeCalibrationWizard()" style="padding:4px 10px;font-size:11px;">✕ بستن / بعداً</button>
+            </div>
+            <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+              <div id="wizHandArt" style="width:92px;height:92px;border-radius:14px;border:1px solid rgba(254,202,202,.32);background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;flex-shrink:0;"></div>
+              <div style="flex:1;min-width:210px;display:flex;flex-direction:column;gap:8px;">
+                <div id="wizPrompt" style="font-size:12.5px;color:#ffe4e6;line-height:1.65;">دستت رو جلوی کادر دوربین بگیر و دقیقاً همین‌جوری نگه دار...</div>
+                <div style="height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;">
+                  <div id="wizProgBar" style="height:100%;width:0%;background:linear-gradient(90deg,#dc2626,#fb7185);transition:width .2s;"></div>
+                </div>
+                <div id="wizMsg" style="font-size:12px;color:#fde047;min-height:18px;"></div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button class="btn-p" id="btnWizRecord" onclick="recordWizardStep()" style="background:linear-gradient(135deg,#b91c1c,#ef4444);">⏺ ثبت این حرکت (۱.۶ ثانیه)</button>
+                  <button class="btn-s" id="btnWizSkip" onclick="skipWizardStep()">رد کردن این مرحله ⏭</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Calibration Preview Box (visible ONLY inside Studio settings!) -->
+          <div style="display:grid;grid-template-columns:minmax(280px,384px) 1fr;gap:14px;align-items:stretch;margin-bottom:14px;">
+            <div style="position:relative;border-radius:14px;overflow:hidden;border:1px solid rgba(239,68,68,.38);background:#050508;min-height:216px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;">
+              <img id="webcamPreviewImg" alt="Live Hand Skeleton Preview" style="width:100%;height:216px;object-fit:cover;display:none;">
+              <div id="webcamPreviewPh" style="font-size:12px;color:var(--sub);padding:16px;text-align:center;">📷 دوربین خاموش است (برای کالیبراسیون یا کنترل دسکتاپ روشن کنید)</div>
+              <button class="btn-s" id="btnTogglePreview" onclick="toggleCalibrationPreview()" style="position:absolute;top:8px;right:8px;font-size:11px;padding:4px 9px;background:rgba(15,15,20,.82);border:1px solid rgba(239,68,68,.45);color:#fecdd3;" data-i18n="btnCalPreview">📷 پیش‌نمایش ضبط</button>
+              <div id="webcamLivePill" style="position:absolute;left:8px;right:8px;bottom:8px;padding:5px 9px;border-radius:9px;background:rgba(8,4,6,.84);border:1px solid rgba(239,68,68,.35);font-size:11.5px;color:#fecdd3;display:flex;justify-content:space-between;align-items:center;">
+                <span id="webcamLivePose">✋ Off</span>
+                <span id="webcamLiveConf" style="font-family:Consolas;color:#86efac;">--</span>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:9px;justify-content:space-between;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.07);">
+              <div style="font-size:13px;font-weight:800;color:#fecdd3;" data-i18n="webcamRecTitle">🎯 Record Custom Hand Pose (Exact Fit)</div>
+              <div style="font-size:11.5px;color:var(--sub);line-height:1.55;" data-i18n="webcamRecDesc">Hold any hand shape in front of your camera until you see the red 21-point skeleton, pick an action, and record for 1.6s. Recorded poses match far more accurately than generic presets!</div>
+              <input type="text" id="inpCustomGestName" placeholder="اسم حرکت (مثلاً: کلیک من / اسکرول من)" style="width:100%;">
+              <select id="selCustomGestAction" style="width:100%;"></select>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button class="btn-p" id="btnRecHandPose" style="flex:1;background:linear-gradient(135deg,#b91c1c,#ef4444);" onclick="recordCustomHandPose()" data-i18n="btnRecPose">⏺ Record Pose (1.6s)</button>
+                <button class="btn-d" onclick="clearCustomHandPoses()" data-i18n="btnClear">Clear</button>
+              </div>
+              <div id="webcamRecMsg" style="font-size:11.5px;color:#86efac;min-height:17px;"></div>
+            </div>
+          </div>
+
+          <div class="grid-ctrl">
+            <div class="ctrl"><span data-i18n="lblCamDualHand">Dual-Hand Simultaneous Control</span><label class="switch"><input type="checkbox" id="chkCamDualHand" onchange="saveWebcamPatch({dual_hand_enabled:this.checked})"><span class="slider"></span></label></div>
+            <div class="ctrl"><span data-i18n="lblCamCustomOnly">Use ONLY My Recorded Poses</span><label class="switch"><input type="checkbox" id="chkCamCustomOnly" onchange="saveWebcamPatch({custom_only:this.checked})"><span class="slider"></span></label></div>
+            <div class="ctrl"><span data-i18n="lblCamMirror">Mirror Horizontal</span><label class="switch"><input type="checkbox" id="chkCamMirror" onchange="saveWebcamPatch({mirror_x:this.checked})"><span class="slider"></span></label></div>
+            <div class="ctrl"><span data-i18n="lblCamSmooth">Cursor Smoothing</span><input type="range" id="rngCamSmooth" min="15" max="90" oninput="setWebcamPct('pointer_smoothing','valCamSmooth',this.value)"><span class="val" id="valCamSmooth">65%</span></div>
+            <div class="ctrl"><span data-i18n="lblCamSpeed">Cursor Speed</span><input type="range" id="rngCamSpeed" min="80" max="220" oninput="setWebcamPct('cursor_speed','valCamSpeed',this.value)"><span class="val" id="valCamSpeed">135%</span></div>
+            <div class="ctrl"><span data-i18n="lblCamScroll">Scroll / Zoom Speed</span><input type="range" id="rngCamScroll" min="50" max="220" oninput="setWebcamPct('scroll_speed','valCamScroll',this.value)"><span class="val" id="valCamScroll">100%</span></div>
+            <div class="ctrl"><span data-i18n="lblCamConf">Match Strictness</span><input type="range" id="rngCamConf" min="55" max="90" oninput="setWebcamPct('min_confidence','valCamConf',this.value)"><span class="val" id="valCamConf">76%</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="webcamCustomListTitle">My Recorded Custom Hand Poses</div>
+            <span id="customGestBadge" style="font-size:12px;color:#fca5a5;font-weight:700;">0 recorded</span>
+          </div>
+          <div id="customGestList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title" data-i18n="webcamMapTitle">Built-in Hand Gesture Fallbacks</div>
+            <button class="btn-s" onclick="resetWebcamDefaults()" data-i18n="btnReset">Reset</button>
+          </div>
+          <div id="webcamMapGrid" class="grid-ctrl"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+const I18N = {
+  en: {
+    suiteSub: 'Desktop Suite',
+    openGeta: '✦ Open Geta AI',
+    navWidgets: 'Liquid Widgets',
+    navJarvis: 'Geta Assistant',
+    navVar: 'VAR Replay',
+    navWebcam: 'Hand Control',
+    navWallpaper: 'Wallpaper 7×5',
+    navPower: 'Windows Power',
+    navTools: 'Vault & Wi-Fi',
+    navSettings: 'System & Cloud',
+    clockTitle: 'Clock Widget — Liquid Glass (3 Styles × 3 Themes)',
+    style1: 'Style 1 — Classic Glass',
+    style2: 'Style 2 — Wide Banner',
+    style3: 'Style 3 — Square Edition',
+    lblSize: 'Size',
+    lblLiquid: 'Liquid Glass',
+    lblOpacity: 'Opacity',
+    lbl24h: '24-Hour Clock',
+    lblOnTop: 'Always on Top',
+    marketTitle: 'Live Market Widget — 4 Themes (USD · Gold · USDT · BTC)',
+    lblRefresh: 'Refresh (sec)',
+    lblUpdate: 'Live Sync',
+    btnRefresh: '↻ Refresh',
+    sysTitle: 'System Monitor Widget (CPU · RAM · Disk · Net)',
+    lblLayout: 'Positions',
+    btnResetPos: 'Reset Layout',
+    wpTitle: 'Wallpaper Scheduler (7 Days × 5 Slots)',
+    btnShuffle: 'Shuffle',
+    quickActionsTitle: 'Windows Quick Actions',
+    btnCleanTemp: 'Clean %TEMP%',
+    actLock: '🔒 Lock PC',
+    actSleep: '🌙 Sleep',
+    actScreenOff: '🖥️ Screen Off',
+    actTheme: '🌓 Dark / Light',
+    actDns: '🌐 Flush DNS',
+    actBin: '🗑️ Empty Recycle Bin',
+    actTask: '📈 Task Manager',
+    shutTitle: 'Shutdown Timer',
+    btnCancel: 'Cancel',
+    btnSet: 'Set',
+    focusTitle: 'Focus Timer',
+    btnReset: 'Reset',
+    launchTitle: 'Quick App Launchers',
+    btnAddApp: '+ Add App',
+    notesTitle: 'Quick Notes & Clipboard',
+    btnGrabClip: 'Paste Clipboard',
+    phNote: 'Type snippet or prompt...',
+    btnSave: 'Save',
+    wifiTitle: 'Saved Wi-Fi Passwords',
+    btnScanWifi: 'Show Saved Wi-Fi',
+    srvTitle: 'Geta Cloud & Startup',
+    btnTestConn: 'Test Connection',
+    lblAutorun: 'Launch on Windows Startup',
+    lblSettingsJarvisOn: 'Enable Geta Assistant (Voice & Alt+Space)',
+    lblTray: 'Keep Active in System Tray',
+    lblHotkey: 'Global Shortcut',
+    btnSaveSettings: 'Save Settings',
+    startupTitle: 'Windows Startup Programs (HKCU)',
+    slot: 'Slot',
+    noImg: 'No image selected',
+    chooseImg: 'Choose',
+    applyNow: 'Apply',
+    copy: 'Copy',
+    del: 'Delete',
+    saved: 'Saved',
+    jarvisTitle: 'Geta Assistant — Dynamic Island (Red & Black)',
+    btnSummonJarvis: '🎙 Open Dynamic Island (Alt+Space)',
+    lblJarvisOn: 'Enable Hey Geta Always-On Voice (Alt+0)',
+    lblDefaultGeta: 'Built-in Wake Phrase ("Hey Geta / هی گتا")',
+    lblVoiceOut: 'Spoken AI Reply (Text Fallback)',
+    lblJarvisVoice: 'AI Voice Style',
+    lblAutoClose: 'Auto-Close Idle (sec)',
+    lblWakeSens: 'Match Sensitivity',
+    wakeTrainTitle: 'Custom Wake Voice ("Hey Geta / هی گتا")',
+    wakeTrainDesc: 'Record your voice saying "Hey Geta / هی گتا" 2–3 times so Dynamic Island pops up without triggering during normal speech.',
+    btnRecWake: '🎙 Record Wake Voice (1.6s)',
+    btnClearWake: 'Clear Samples',
+    offlineVoiceTitle: '⚡ Offline Voice Commands (Works Without Internet)',
+    offlineVoiceDesc: 'Bind any spoken Persian or English phrase directly to Windows actions (open/close apps, shutdown, sleep, lock, volume) so they run 100% offline.',
+    btnRecOffCmd: '🎙 Record Offline Command',
+    btnClearOffCmds: 'Clear',
+    btnTestOffText: '⚡ Run Offline',
+    fileCmdTitle: '📁 Custom Text Command → Open File / Program',
+    fileCmdDesc: 'Type any voice/text command (e.g. "open homework" or "پروژه ریاضی"), choose a file, and save or record your voice (1.7s) so it executes both online and 100% offline.',
+    btnBrowseCmdFile: '📂 Choose File...',
+    btnSaveFileCmd: '➕ Save Text Rule',
+    btnSaveRecFileCmd: '🎙 Save + Record Offline Voice (1.7s)',
+    jarvisCmdTitle: 'Built-In Offline & Online Commands',
+    varTitle: '⏺ VAR — Visual Action Replay (Alt+N / Alt+M)',
+    varDesc: 'Press Alt+N anywhere to start VAR: Geta snapshots all currently open apps (e.g. Telegram, Chrome) and records every mouse move, click, scroll, and keystroke. Press Alt+M to stop and save (max 20 MB per file). When replayed, Geta re-opens those apps and repeats your exact actions.',
+    btnVarStart: '⏺ Start VAR (Alt+N)',
+    btnVarStop: '■ Stop & Save / Abort (Alt+M)',
+    varSavedTitle: 'Saved VAR Recordings (Editable & ≤ 20 MB Each)',
+    webcamTitle: '✋ Offline Background Hand-Gesture Control (Alt+9)',
+    webcamDesc: '100% Offline & Hidden: Dual-Hand Mode assigns Right Hand = Mouse (close fist to pause) and Left Hand = Index Pinch Left-Click/Drag, Middle Pinch Right-Click, Move Up/Down to Scroll. Tracks 82 dense joints across both hands in 3D.',
+    lblCamMirror: 'Mirror Horizontal',
+    lblCamDualHand: 'Dual-Hand Mode (Right=Mouse, Left=Click & Up/Down Scroll)',
+    btnCalPreview: '📷 Calibration Preview',
+    lblCamCustomOnly: 'Use ONLY My Recorded Poses',
+    webcamRecTitle: '🎯 Record Custom Hand Pose (Exact Fit)',
+    webcamRecDesc: 'Turn on Control or Calibration Preview to see the live 41-point per hand (82 dual-hand) red skeleton inside Studio, pick an action, and record for 1.6s.',
+    btnRecPose: '⏺ Record Pose (1.6s)',
+    btnClear: 'Clear',
+    webcamCustomListTitle: 'My Recorded Custom Hand Poses',
+    lblCamSmooth: 'Cursor Smoothing',
+    lblCamSpeed: 'Cursor Speed',
+    lblCamScroll: 'Scroll / Zoom Speed',
+    lblCamConf: 'Match Strictness',
+    btnStartWizard: '🧭 Guided Hand Calibration (5 Steps)',
+    webcamMapTitle: 'Built-in Hand Gesture Fallbacks',
+  },
+  fa: {
+    suiteSub: 'سوئیت دسکتاپ',
+    openGeta: '✦ باز کردن گتا AI',
+    navWidgets: 'ویجت‌های شیشه‌ای',
+    navJarvis: 'دستیار صوتی گتا',
+    navVar: 'تکرار خودکار VAR',
+    navWebcam: 'کنترل دستی وبکم',
+    navWallpaper: 'والپیپر ۷×۵',
+    navPower: 'کنترل‌سنتر ویندوز',
+    navTools: 'یادداشت و وای‌فای',
+    navSettings: 'تنظیمات و استارتاپ',
+    clockTitle: 'ویجت ساعت Liquid Glass (۳ طراحی × ۳ سریال)',
+    style1: 'نوع ۱ — کلاسیک شیشه‌ای',
+    style2: 'نوع ۲ — بنر عریض',
+    style3: 'نوع ۳ — مربعی کلکسیونی',
+    lblSize: 'اندازه',
+    lblLiquid: 'افکت Liquid Glass',
+    lblOpacity: 'شفافیت',
+    lbl24h: 'ساعت ۲۴ ساعته',
+    lblOnTop: 'همیشه روی پنجره‌ها',
+    marketTitle: 'ویجت قیمت ارز و طلا — ۴ تم شیشه‌ای (۳D Pop-Out)',
+    lblRefresh: 'بروزرسانی (ثانیه)',
+    lblUpdate: 'همگام‌سازی',
+    btnRefresh: '↻ آپدیت',
+    sysTitle: 'ویجت مانیتور سیستم (CPU · RAM · Disk · Net)',
+    lblLayout: 'مکان ویجت‌ها',
+    btnResetPos: 'بازنشانی',
+    wpTitle: 'زمان‌بند والپیپر (۷ روز × ۵ اسلات)',
+    btnShuffle: 'تصادفی',
+    quickActionsTitle: 'ابزارهای سریع ویندوز',
+    btnCleanTemp: 'پاکسازی %TEMP%',
+    actLock: '🔒 قفل سیستم',
+    actSleep: '🌙 حالت خواب',
+    actScreenOff: '🖥️ خاموشی صفحه',
+    actTheme: '🌓 تم روشن / تیره',
+    actDns: '🌐 پاکسازی DNS',
+    actBin: '🗑️ تخلیه سطل زباله',
+    actTask: '📈 Task Manager',
+    shutTitle: 'تایمر خاموشی',
+    btnCancel: 'لغو',
+    btnSet: 'تنظیم',
+    focusTitle: 'تایمر تمرکز',
+    btnReset: 'ریست',
+    launchTitle: 'اجرای سریع برنامه‌ها',
+    btnAddApp: '+ افزودن برنامه',
+    notesTitle: 'یادداشت و کلیپ‌بورد سریع',
+    btnGrabClip: 'گرفتن از کلیپ‌بورد',
+    phNote: 'متن یا پرامپت را بنویسید...',
+    btnSave: 'ذخیره',
+    wifiTitle: 'رمز وای‌فای‌های ذخیره‌شده',
+    btnScanWifi: 'نمایش وای‌فای‌ها',
+    srvTitle: 'اتصال گتا و استارتاپ',
+    btnTestConn: 'تست اتصال',
+    lblAutorun: 'اجرای خودکار با ویندوز',
+    lblSettingsJarvisOn: 'روشن بودن دستیار گتا (صوتی و Alt+Space)',
+    lblTray: 'فعال ماندن در System Tray',
+    lblHotkey: 'کلید میان‌بر سراسری',
+    btnSaveSettings: 'ذخیره تنظیمات',
+    startupTitle: 'برنامه‌های استارتاپ ویندوز',
+    slot: 'اسلات',
+    noImg: 'عکسی انتخاب نشده',
+    chooseImg: 'انتخاب',
+    applyNow: 'اعمال',
+    copy: 'کپی',
+    del: 'حذف',
+    saved: 'ذخیره شد',
+    jarvisTitle: 'دستیار صوتی و آفلاین گتا (قرمز و مشکی)',
+    btnSummonJarvis: '🎙 باز کردن داینامیک آیلند (Alt+Space)',
+    lblJarvisOn: 'شنود همیشگی بیدارباش «هی گتا» (Alt+0)',
+    lblDefaultGeta: 'بیدارباش پیش‌فرض فقط با «Hey Geta / هی گتا»',
+    lblVoiceOut: 'پاسخ صوتی هوش مصنوعی (متنی در صورت خطا)',
+    lblJarvisVoice: 'نوع صدای گتا',
+    lblAutoClose: 'بستن خودکار در بی‌کاری (ثانیه)',
+    lblWakeSens: 'حساسیت تطبیق صدا',
+    wakeTrainTitle: 'ضبط صدای شخصی برای بیدارباش (هی گتا)',
+    wakeTrainDesc: 'عبارت «Hey Geta / هی گتا» را ۲ تا ۳ بار با صدای خودتان ضبط کنید تا هنگام حرف زدن معمولی اشتباهی بالا نیاید.',
+    btnRecWake: '🎙 ضبط ویس بیدارباش (۱.۶ ثانیه)',
+    btnClearWake: 'پاک‌کردن نمونه‌ها',
+    offlineVoiceTitle: '⚡ دستورات صوتی آفلاین (کار بدون اینترنت)',
+    offlineVoiceDesc: 'برای هر کار ساده ویندوز (باز/بستن برنامه، خاموش، اسلیپ، قفل، صدا) یک ویس فارسی اختصاصی ضبط کنید تا حتی بدون اینترنت هم با گفتن آن اجرا شود.',
+    btnRecOffCmd: '🎙 ضبط دستور صوتی آفلاین',
+    btnClearOffCmds: 'پاک‌کردن',
+    btnTestOffText: '⚡ اجرای تست آفلاین',
+    fileCmdTitle: '📁 دستور دلخواه برای بازکردن فایل / برنامه',
+    fileCmdDesc: 'یک دستور بنویس (مثلاً «فایل پروژه» یا «جزوه ریاضی»)، فایل را انتخاب کن و دکمه «ضبط صدا» را بزن؛ با این کار هم به‌صورت آنلاین و هم ۱۰۰٪ آفلاین (بدون اینترنت) با گفتن صدایت باز می‌شود.',
+    btnBrowseCmdFile: '📂 انتخاب فایل...',
+    btnSaveFileCmd: '➕ ذخیره متنی',
+    btnSaveRecFileCmd: '🎙 ذخیره + ضبط صدا (آفلاین ۱.۷ث)',
+    jarvisCmdTitle: 'نمونه دستورات آفلاین و آنلاین',
+    varTitle: '⏺ حالت VAR — ضبط و تکرار دقیق کارها (Alt+N / Alt+M)',
+    varDesc: 'هرجا بودی Alt+N را بزن تا VAR فعال شود: گتا برنامه‌های باز آن لحظه (مثل تلگرام یا کروم) را ثبت و کل حرکات موس، کلیک‌ها، اسکرول و تایپ‌هایت را ضبط می‌کند. با Alt+M ذخیره می‌شود (حداکثر ۲۰ مگابایت برای هر فایل) و با اجرا، دقیقاً همان شرایط و کارها را تکرار می‌کند.',
+    btnVarStart: '⏺ شروع ضبط VAR (Alt+N)',
+    btnVarStop: '■ توقف و ذخیره / لغو (Alt+M)',
+    varSavedTitle: 'ضبط‌های ذخیره‌شدهٔ VAR (قابل ویرایش اسم و حذف · حداکثر ۲۰ مگ)',
+    webcamTitle: '✋ کنترل آفلاین با حرکات دست در وبکم (Alt+9 · مخفی در پس‌زمینه)',
+    webcamDesc: '۱۰۰٪ آفلاین و مخفی: در حالت دو‌دستی، دست راست فقط موس است (با مشت‌بسته مکث می‌کند) و دست چپ فقط کلیک و اسکرول (نیشگون اشاره=کلیک/درگ، وسط=کلیک راست، بالا/پایین بردن دست چپ=اسکرول نرم). بدون تصویر روی دسکتاپ.',
+    lblCamMirror: 'قرینه افقی وبکم',
+    lblCamDualHand: 'حالت دو‌دستی (دست راست=موس · دست چپ=کلیک و اسکرول بالا/پایین)',
+    btnCalPreview: '📷 پیش‌نمایش ضبط (فقط همینجا)',
+    lblCamCustomOnly: 'فقط حرکات ضبط‌شده‌ی خودم (بدون پیش‌فرض)',
+    webcamRecTitle: '🎯 ضبط حرکت دست اختصاصی (دقت بالا)',
+    webcamRecDesc: 'حالت کنترل یا پیش‌نمایش ضبط را روشن کنید تا اسکلت قرمز (۴۱ نقطه روی هر دست / ۸۲ نقطه در دو دست) دیده شود، کار دلخواه را انتخاب و ۱.۶ ثانیه ضبط کنید.',
+    btnRecPose: '⏺ ضبط حرکت دست (۱.۶ ثانیه)',
+    btnClear: 'پاک‌کردن همه',
+    webcamCustomListTitle: 'حرکات دست ضبط‌شده‌ی من',
+    lblCamSmooth: 'نرمی حرکت موس (ضد لرزش)',
+    lblCamSpeed: 'سرعت حرکت موس',
+    lblCamScroll: 'سرعت اسکرول و زوم',
+    lblCamConf: 'سخت‌گیری و تطبیق',
+    btnStartWizard: '🧭 کالیبراسیون هوشمند دست (۵ مرحله)',
+    webcamMapTitle: 'تنظیمات حرکات پیش‌فرض (در صورت خاموش‌بودن حالت فقط ضبط‌شده)',
+  }
+};
+
+const THEMES = [
+  { key: 'breaking_bad', title: 'Breaking Bad', sub: 'Lab Emerald' },
+  { key: 'stranger_things', title: 'Stranger Things', sub: 'Upside Down' },
+  { key: 'the_mentalist', title: 'The Mentalist', sub: 'CBI / Red John' },
+];
+
+const MKT_THEMES = [
+  { key: 'bull_bear', img: 'market_bg.png', title: 'Bull vs Bear', sub: 'Wall Street Classic' },
+  { key: 'breaking_bad', img: 'market_bgs/breaking_bad.png', title: 'Breaking Bad', sub: '3D Hat Pop-Out' },
+  { key: 'stranger_things', img: 'market_bgs/stranger_things.png', title: 'Stranger Things', sub: 'Red Storm Neon' },
+  { key: 'the_mentalist', img: 'market_bgs/the_mentalist.png', title: 'The Mentalist', sub: 'CBI / Red John' },
+];
+
+let STATE = null;
+let LANG = 'en';
+let ACTIVE_TAB = 'widgets';
+let ACTIVE_DAY = 'sat';
+let FOCUS_SEC = 25 * 60;
+let FOCUS_TIMER = null;
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function t(k) { return (I18N[LANG] && I18N[LANG][k]) || I18N.en[k] || k; }
+
+function toast(msg) {
+  const p = document.getElementById('toastPill');
+  p.textContent = msg;
+  p.classList.add('show');
+  clearTimeout(window.__tTo);
+  window.__tTo = setTimeout(() => p.classList.remove('show'), 2300);
+}
+
+function applyLang(lang) {
+  LANG = lang === 'fa' ? 'fa' : 'en';
+  document.documentElement.lang = LANG;
+  document.documentElement.dir = LANG === 'fa' ? 'rtl' : 'ltr';
+  document.getElementById('btnLangEn').classList.toggle('active', LANG === 'en');
+  document.getElementById('btnLangFa').classList.toggle('active', LANG === 'fa');
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+    el.placeholder = t(el.dataset.i18nPh);
+  });
+  updateHeaderTitle();
+  if (STATE) {
+    renderWallpaper();
+    renderNotes();
+    renderLaunchers();
+  }
+}
+
+async function setLang(lang) {
+  applyLang(lang);
+  try { await window.pywebview.api.set_language(lang); } catch (e) {}
+}
+
+function updateHeaderTitle() {
+  const map = { widgets: 'navWidgets', jarvis: 'navJarvis', var: 'navVar', wallpaper: 'navWallpaper', power: 'navPower', tools: 'navTools', settings: 'navSettings' };
+  document.getElementById('pageHeader').textContent = t(map[ACTIVE_TAB] || 'navWidgets');
+}
+
+function switchTab(tab) {
+  ACTIVE_TAB = tab;
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
+  updateHeaderTitle();
+  if (tab === 'var') refreshVarUI();
+  if (tab === 'jarvis') refreshJarvisUI();
+  if (tab === 'webcam') {
+    refreshWebcamUI();
+    if (document.getElementById('chkWebcamOn').checked || WEBCAM_CAL_PREVIEW) {
+      startWebcamPreviewLoop();
+    }
+  } else {
+    WEBCAM_CAL_PREVIEW = false;
+    WC_WIZ_ACTIVE = false;
+    const wizCard = document.getElementById('webcamWizardCard');
+    if (wizCard) wizCard.style.display = 'none';
+    stopWebcamPreviewLoop();
+  }
+}
+
+let INIT_DONE = false;
+let INIT_RUNNING = false;
+
+async function init() {
+  if (INIT_DONE || INIT_RUNNING) return;
+  if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.get_state !== 'function') {
+    return setTimeout(init, 100);
+  }
+  INIT_RUNNING = true;
+  try {
+    STATE = await window.pywebview.api.get_state();
+    INIT_DONE = true;
+    applyLang(STATE.cfg.lang || 'en');
+    renderAll();
+    if (window.__INITIAL_TAB__) switchTab(window.__INITIAL_TAB__);
+    pollMetrics();
+    setInterval(pollMetrics, 1800);
+    // Load optional web font only if online, strictly non-blocking after UI is ready
+    if (navigator.onLine) {
+      setTimeout(() => {
+        try {
+          const lk = document.createElement('link');
+          lk.rel = 'stylesheet';
+          lk.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Vazirmatn:wght@400;500;600;700;800&display=swap';
+          document.head.appendChild(lk);
+        } catch (e) {}
+      }, 300);
+    }
+  } catch (e) {
+    setTimeout(init, 150);
+  } finally {
+    INIT_RUNNING = false;
+  }
+}
+
+async function pollMetrics() {
+  try {
+    const m = await window.pywebview.api.get_metrics();
+    document.getElementById('mCpu').textContent = m.cpu_pct + '%';
+    document.getElementById('mRam').textContent = m.ram_used_gb + '/' + m.ram_total_gb + 'G';
+    const dn = m.down_kbps >= 1024 ? (m.down_kbps / 1024).toFixed(1) + 'M/s' : Math.round(m.down_kbps) + 'K/s';
+    document.getElementById('mNet').textContent = '↓' + dn;
+  } catch (e) {}
+}
+
+function renderAll() {
+  const cfg = STATE.cfg;
+  const w = cfg.widgets || {};
+  document.getElementById('chkClockOn').checked = !!w.clock_enabled;
+  document.getElementById('chkClockTop').checked = !!w.clock_on_top;
+  document.getElementById('chk24h').checked = !!w.clock_24h;
+  const cliq = Math.round((w.clock_liquid ?? 0.85) * 100);
+  document.getElementById('rngLiquid').value = cliq;
+  document.getElementById('valClockLiq').textContent = cliq + '%';
+  const cop = Math.round((w.clock_opacity ?? 0.94) * 100);
+  document.getElementById('rngOpacity').value = cop;
+  document.getElementById('valClockOp').textContent = cop + '%';
+
+  const cs = Math.round((w.clock_scale ?? 1.0) * 100);
+  document.getElementById('rngClockScale').value = cs;
+  document.getElementById('valClockScale').textContent = cs + '%';
+
+  const ms = Math.round((w.market_scale ?? 1.0) * 100);
+  document.getElementById('rngMktScale').value = ms;
+  document.getElementById('valMktScale').textContent = ms + '%';
+  const mliq = Math.round((w.market_liquid ?? 0.95) * 100);
+  document.getElementById('rngMktLiquid').value = mliq;
+  document.getElementById('valMktLiq').textContent = mliq + '%';
+  const mop = Math.round((w.market_opacity ?? 0.94) * 100);
+  document.getElementById('rngMktOpacity').value = mop;
+  document.getElementById('valMktOp').textContent = mop + '%';
+
+  const ss = Math.round((w.sysmon_scale ?? 1.0) * 100);
+  document.getElementById('rngSysScale').value = ss;
+  document.getElementById('valSysScale').textContent = ss + '%';
+  const sliq = Math.round((w.sysmon_liquid ?? 0.95) * 100);
+  document.getElementById('rngSysLiquid').value = sliq;
+  document.getElementById('valSysLiq').textContent = sliq + '%';
+  const sop = Math.round((w.sysmon_opacity ?? 0.92) * 100);
+  document.getElementById('rngSysOpacity').value = sop;
+  document.getElementById('valSysOp').textContent = sop + '%';
+
+  document.getElementById('chkMarketOn').checked = !!w.market_enabled;
+  document.getElementById('chkMarketTop').checked = !!w.market_on_top;
+  document.getElementById('numRefresh').value = w.market_refresh_sec || 45;
+
+  document.getElementById('chkSysOn').checked = w.sysmon_enabled !== false;
+  document.getElementById('chkSysTop').checked = !!w.sysmon_on_top;
+
+  renderStyleAndThemes();
+  renderWallpaper();
+  renderNotes();
+  renderLaunchers();
+  renderStartupApps(STATE.startup_apps || []);
+
+  document.getElementById('inpMainUrl').value = cfg.server_url || '';
+  document.getElementById('chkAutorun').checked = !!cfg.autorun;
+  document.getElementById('chkTray').checked = cfg.minimize_to_tray !== false;
+  refreshJarvisUI();
+  refreshVarUI();
+  refreshWebcamUI();
+  setInterval(() => { if (INIT_DONE && ACTIVE_TAB === 'webcam') refreshWebcamUI(true); }, 1500);
+}
+
+function renderStyleAndThemes() {
+  const w = STATE.cfg.widgets;
+  const st = w.clock_style || 'style1';
+  const th = w.clock_theme || 'breaking_bad';
+  document.querySelectorAll('#stylePills .pill').forEach(b => b.classList.toggle('active', b.dataset.style === st));
+  document.getElementById('themeGrid').innerHTML = THEMES.map(item => `
+    <div class="t-card ${item.key === th ? 'active' : ''}" onclick="pickTheme('${item.key}')">
+      <img src="clock_bgs/${st}_${item.key}.png" alt="${item.title}">
+      <div class="sheen"></div>
+      <div class="lbl"><span>${item.title}</span><span style="color:var(--sub);font-size:11px;font-weight:500">${item.sub}</span></div>
+    </div>
+  `).join('');
+
+  const mth = w.market_theme || 'bull_bear';
+  document.getElementById('mktThemeGrid').innerHTML = MKT_THEMES.map(item => `
+    <div class="t-card ${item.key === mth ? 'active' : ''}" onclick="pickMarketTheme('${item.key}')">
+      <img src="${item.img}" alt="${item.title}" style="height:126px;object-fit:contain;background:#07090e;padding:4px">
+      <div class="sheen"></div>
+      <div class="lbl"><span>${item.title}</span><span style="color:var(--sub);font-size:11px;font-weight:500">${item.sub}</span></div>
+    </div>
+  `).join('');
+}
+
+async function pickStyle(st) {
+  STATE.cfg.widgets.clock_style = st;
+  renderStyleAndThemes();
+  await saveWidgetPatch({ clock_style: st });
+}
+async function pickTheme(th) {
+  STATE.cfg.widgets.clock_theme = th;
+  renderStyleAndThemes();
+  await saveWidgetPatch({ clock_theme: th });
+}
+async function pickMarketTheme(mth) {
+  STATE.cfg.widgets.market_theme = mth;
+  renderStyleAndThemes();
+  await saveWidgetPatch({ market_theme: mth });
+}
+async function setScale(key, labelId, pct) {
+  document.getElementById(labelId).textContent = pct + '%';
+  await saveWidgetPatch({ [key]: pct / 100.0 });
+}
+async function setPct(key, labelId, pct) {
+  document.getElementById(labelId).textContent = pct + '%';
+  await saveWidgetPatch({ [key]: pct / 100.0 });
+}
+async function saveWidgetPatch(patch) {
+  Object.assign(STATE.cfg.widgets, patch);
+  await window.pywebview.api.update_widgets(patch);
+  toast(t('saved'));
+}
+async function resetPositions() {
+  await window.pywebview.api.reset_widget_positions();
+  STATE.cfg.widgets.clock_scale = 1.0;
+  STATE.cfg.widgets.market_scale = 1.0;
+  STATE.cfg.widgets.sysmon_scale = 1.0;
+  STATE.cfg.widgets.clock_liquid = 0.85;
+  STATE.cfg.widgets.market_liquid = 0.95;
+  STATE.cfg.widgets.sysmon_liquid = 0.95;
+  renderAll();
+  toast(t('saved'));
+}
+async function refreshMarket() {
+  await window.pywebview.api.refresh_market_now();
+  toast('↻ OK');
+}
+
+/* Wallpaper */
+function renderWallpaper() {
+  const wp = STATE.cfg.wallpaper || {};
+  document.getElementById('chkWpOn').checked = !!wp.enabled;
+  document.getElementById('dayPills').innerHTML = (STATE.days || []).map(([k, en, fa]) => `
+    <button class="pill ${k === ACTIVE_DAY ? 'active' : ''}" onclick="ACTIVE_DAY='${k}';renderWallpaper()">${LANG === 'fa' ? fa : en}</button>
+  `).join('');
+
+  const slots = (wp.schedule && wp.schedule[ACTIVE_DAY]) || [];
+  const list = document.getElementById('slotList');
+  list.innerHTML = '';
+  for (let i = 0; i < 5; i++) {
+    const s = slots[i] || { enabled: false, time: '08:00', image: '' };
+    const row = document.createElement('div');
+    row.className = 'row-item';
+    const fname = s.image ? s.image.split(/[\\/]/).pop() : t('noImg');
+    row.innerHTML = `
+      <label class="switch"><input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="updateSlot(${i}, {enabled:this.checked})"><span class="slider"></span></label>
+      <span style="font-weight:700;min-width:52px">${t('slot')} ${i + 1}</span>
+      <input type="time" value="${s.time || '08:00'}" onchange="updateSlot(${i}, {time:this.value})">
+      <img class="slot-thumb" id="wpThumb_${i}" src="">
+      <div class="ellipsis" title="${s.image || ''}">${fname}</div>
+      <button class="btn-s" onclick="pickSlotImg(${i})">${t('chooseImg')}</button>
+      <button class="btn-p" onclick="applySlotNow(${i})">${t('applyNow')}</button>
+      <button class="btn-d" onclick="updateSlot(${i}, {image:'', enabled:false})">✕</button>
+    `;
+    list.appendChild(row);
+    if (s.image) {
+      window.pywebview.api.get_image_preview(s.image).then(url => {
+        const el = document.getElementById(`wpThumb_${i}`);
+        if (el && url) el.src = url;
+      });
+    }
+  }
+}
+async function toggleWpMaster(on) {
+  STATE.cfg.wallpaper.enabled = on;
+  await window.pywebview.api.update_wallpaper(STATE.cfg.wallpaper);
+  toast(t('saved'));
+}
+async function updateSlot(idx, patch) {
+  const slots = STATE.cfg.wallpaper.schedule[ACTIVE_DAY];
+  slots[idx] = Object.assign({}, slots[idx], patch);
+  await window.pywebview.api.update_wallpaper(STATE.cfg.wallpaper);
+  renderWallpaper();
+  toast(t('saved'));
+}
+async function pickSlotImg(idx) {
+  const res = await window.pywebview.api.pick_wallpaper_image();
+  if (res && res.ok) await updateSlot(idx, { image: res.path, enabled: true });
+}
+async function applySlotNow(idx) {
+  const s = STATE.cfg.wallpaper.schedule[ACTIVE_DAY][idx];
+  const res = await window.pywebview.api.apply_wallpaper_now(s.image || '');
+  toast(res.message);
+}
+async function shuffleWallpaper() {
+  const res = await window.pywebview.api.shuffle_wallpaper_now();
+  toast(res.message);
+}
+
+/* Windows Power & Launchers */
+async function cleanTempNow() {
+  const r = await window.pywebview.api.clean_temp();
+  toast(`${r.removed_files} files (${r.freed_mb} MB)`);
+}
+async function quickWin(act) {
+  const r = await window.pywebview.api.quick_action(act);
+  toast(r.message);
+}
+async function setShutdown(min) {
+  const r = await window.pywebview.api.set_shutdown_timer(min);
+  toast(r.message);
+}
+async function abortShutdown() {
+  const r = await window.pywebview.api.abort_shutdown();
+  toast(r.message);
+}
+function updateFocusDisp() {
+  const m = String(Math.floor(FOCUS_SEC / 60)).padStart(2, '0');
+  const s = String(FOCUS_SEC % 60).padStart(2, '0');
+  document.getElementById('focusClock').textContent = `${m}:${s}`;
+}
+function startFocus(mins) {
+  clearInterval(FOCUS_TIMER);
+  FOCUS_SEC = mins * 60;
+  updateFocusDisp();
+  FOCUS_TIMER = setInterval(() => {
+    FOCUS_SEC--;
+    updateFocusDisp();
+    if (FOCUS_SEC <= 0) {
+      clearInterval(FOCUS_TIMER);
+      window.pywebview.api.notify_tray('Geta Focus', 'Focus session complete!');
+      toast('Focus Complete!');
+    }
+  }, 1000);
+}
+function stopFocus() { clearInterval(FOCUS_TIMER); FOCUS_SEC = 25 * 60; updateFocusDisp(); }
+
+function renderLaunchers() {
+  const items = STATE.cfg.launchers || [];
+  const g = document.getElementById('launcherGrid');
+  g.innerHTML = items.length ? items.map((l, i) => `
+    <div class="launcher-chip">
+      <button class="btn-s" style="flex:1;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" onclick="launchApp(${i})">▶ ${l.name.replace(/</g,'&lt;')}</button>
+      <button class="btn-d" style="padding:6px 9px" onclick="delLauncher(${i})">✕</button>
+    </div>
+  `).join('') : `<div style="color:var(--muted);font-size:12.5px">${LANG === 'fa' ? 'برنامه‌ای اضافه نشده.' : 'No apps pinned yet.'}</div>`;
+}
+async function addLauncher() {
+  const r = await window.pywebview.api.pick_launcher_app();
+  if (r && r.ok) {
+    STATE.cfg.launchers = [...(STATE.cfg.launchers || []), { name: r.name, target: r.target }];
+    await window.pywebview.api.save_launchers(STATE.cfg.launchers);
+    renderLaunchers();
+    toast(t('saved'));
+  }
+}
+async function launchApp(i) {
+  const r = await window.pywebview.api.launch_app(STATE.cfg.launchers[i].target);
+  toast(r.message);
+}
+async function delLauncher(i) {
+  STATE.cfg.launchers.splice(i, 1);
+  await window.pywebview.api.save_launchers(STATE.cfg.launchers);
+  renderLaunchers();
+}
+
+/* Vault & Wi-Fi */
+function renderNotes() {
+  const notes = STATE.cfg.notes || [];
+  const box = document.getElementById('notesList');
+  box.innerHTML = notes.length ? notes.map((n, i) => `
+    <div class="row-item">
+      <span style="flex:1;word-break:break-word;">${n.replace(/</g,'&lt;')}</span>
+      <button class="btn-s" onclick="copyText(${i})">${t('copy')}</button>
+      <button class="btn-d" onclick="delNote(${i})">${t('del')}</button>
+    </div>
+  `).join('') : `<div style="color:var(--muted);font-size:12.5px">${LANG === 'fa' ? 'یادداشتی ثبت نشده.' : 'No notes yet.'}</div>`;
+}
+async function addNote() {
+  const inp = document.getElementById('inpNote');
+  const v = inp.value.trim();
+  if (!v) return;
+  STATE.cfg.notes = [v, ...(STATE.cfg.notes || [])];
+  inp.value = '';
+  await window.pywebview.api.save_notes(STATE.cfg.notes);
+  renderNotes();
+  toast(t('saved'));
+}
+async function grabClipboard() {
+  try {
+    const txt = ((await window.pywebview.api.read_clipboard()) || '').trim();
+    if (txt) {
+      STATE.cfg.notes = [txt, ...(STATE.cfg.notes || [])];
+      await window.pywebview.api.save_notes(STATE.cfg.notes);
+      renderNotes();
+      toast(t('saved'));
+    }
+  } catch (e) {}
+}
+async function copyText(i) {
+  await window.pywebview.api.copy_text(STATE.cfg.notes[i]);
+  toast(t('copy'));
+}
+async function delNote(i) {
+  STATE.cfg.notes.splice(i, 1);
+  await window.pywebview.api.save_notes(STATE.cfg.notes);
+  renderNotes();
+}
+
+let WIFI_CACHE = [];
+async function loadWifi() {
+  WIFI_CACHE = await window.pywebview.api.get_wifi_passwords();
+  const box = document.getElementById('wifiList');
+  box.innerHTML = WIFI_CACHE.length ? WIFI_CACHE.map((w, i) => `
+    <div class="row-item">
+      <b style="min-width:150px">${w.ssid.replace(/</g,'&lt;')}</b>
+      <span class="ellipsis" style="font-family:Inter,monospace;color:#93c5fd">${w.password.replace(/</g,'&lt;')}</span>
+      <button class="btn-s" onclick="copyWifi(${i})">${t('copy')}</button>
+    </div>
+  `).join('') : `<div style="color:var(--muted);font-size:12.5px">No Wi-Fi profiles found.</div>`;
+}
+async function copyWifi(i) {
+  await window.pywebview.api.copy_text(WIFI_CACHE[i].password);
+  toast(t('copy'));
+}
+
+/* Settings */
+function renderStartupApps(apps) {
+  const box = document.getElementById('startupList');
+  box.innerHTML = apps.length ? apps.map(a => `
+    <div class="row-item">
+      <b style="min-width:130px">${a.name.replace(/</g,'&lt;')}</b>
+      <span class="ellipsis" style="font-family:Inter,monospace">${a.cmd.replace(/</g,'&lt;')}</span>
+    </div>
+  `).join('') : '';
+}
+async function saveSettings() {
+  const r = await window.pywebview.api.save_settings(
+    document.getElementById('inpMainUrl').value,
+    document.getElementById('chkAutorun').checked,
+    document.getElementById('chkTray').checked
+  );
+  document.getElementById('srvMsg').textContent = r.message;
+  if (r.startup_apps) renderStartupApps(r.startup_apps);
+  toast(t('saved'));
+}
+
+/* Geta Assistant Voice, Hey Geta Wake Word & Offline Voice Commands */
+function toggleOffParam() {
+  const sel = document.getElementById('selOffAction');
+  const inp = document.getElementById('inpOffParam');
+  if (!sel || !inp) return;
+  const need = sel.value === 'open_app' || sel.value === 'close_app';
+  inp.style.display = need ? 'inline-block' : 'none';
+}
+
+function _pollTrainResult(stEl, btnEl, onDone, tries = 0) {
+  setTimeout(async () => {
+    try {
+      const info = await window.pywebview.api.get_jarvis_status();
+      const ts = info.train_status || {};
+      if (ts.state === 'recording' && tries < 14) {
+        return _pollTrainResult(stEl, btnEl, onDone, tries + 1);
+      }
+      stEl.style.color = ts.ok ? '#86efac' : '#fca5a5';
+      stEl.textContent = ts.message || (ts.state === 'recording' ? 'Timeout waiting for mic.' : 'Done.');
+      onDone();
+    } catch (e) {}
+    btnEl.disabled = false;
+  }, 450);
+}
+
+async function refreshJarvisUI() {
+  try {
+    const d = await window.pywebview.api.get_jarvis_status();
+    const j = d.jarvis || {};
+    document.getElementById('chkJarvisOn').checked = j.enabled !== false;
+    const setChk = document.getElementById('chkSettingsJarvisOn');
+    if (setChk) setChk.checked = j.enabled !== false;
+    document.getElementById('chkDefaultGeta').checked = j.default_geta_wake !== false;
+    document.getElementById('chkVoiceReply').checked = j.voice_reply !== false;
+    document.getElementById('selJarvisVoice').value = j.voice_name || 'Aoede';
+    document.getElementById('numJarvisClose').value = j.auto_close_sec || 10;
+    const sensPct = Math.round((j.sensitivity ?? 0.30) * 100);
+    document.getElementById('rngWakeSens').value = sensPct;
+    document.getElementById('valWakeSens').textContent = sensPct + '%';
+    const cnt = d.samples_count || 0;
+    const lbls = (d.labels && d.labels.length) ? ' (' + d.labels.join(', ') + ')' : '';
+    document.getElementById('wakeSampleBadge').textContent = cnt + ' samples' + lbls;
+
+    const sel = document.getElementById('selOffAction');
+    const presets = d.offline_presets || [];
+    if (sel && sel.options.length === 0 && presets.length) {
+      sel.innerHTML = presets.map(p => `<option value="${esc(p.key)}">${esc(LANG === 'fa' ? p.fa : p.en)}</option>`).join('');
+      toggleOffParam();
+    }
+    const ocCnt = d.offline_cmds_count || 0;
+    const ocBadge = document.getElementById('offCmdBadge');
+    if (ocBadge) ocBadge.textContent = ocCnt + (LANG === 'fa' ? ' دستور آفلاین' : ' offline commands');
+    const ocList = document.getElementById('offCmdList');
+    if (ocList) {
+      const items = d.offline_cmds || [];
+      ocList.innerHTML = items.length
+        ? items.map(c => `<span style="display:inline-flex;align-items:center;gap:6px;margin:3px 6px 3px 0;padding:4px 10px;border-radius:9px;background:rgba(220,38,38,.16);border:1px solid rgba(239,68,68,.3);color:#fecdd3;">🎙 ${esc(c.label)} → ${esc(c.action_key)}${c.action_param ? ':' + esc(c.action_param) : ''} <button onclick="deleteOfflineCmd('${esc(c.id)}')" style="background:none;border:none;color:#fca5a5;cursor:pointer;font-weight:700;">✕</button></span>`).join('')
+        : (LANG === 'fa' ? 'هنوز دستور صوتی سفارشی ضبط نشده (دستورات متنی و انگلیسی به‌صورت پیش‌فرض آفلاین کار می‌کنند).' : 'No custom voice commands recorded yet.');
+    }
+    const fcmds = d.file_cmds || [];
+    window.FILE_CMDS_CACHE = fcmds;
+    const fcBadge = document.getElementById('fileCmdBadge');
+    if (fcBadge) fcBadge.textContent = fcmds.length + (LANG === 'fa' ? ' دستور فایل' : ' rules');
+    const fcList = document.getElementById('fileCmdList');
+    if (fcList) {
+      const offAll = d.offline_cmds || [];
+      fcList.innerHTML = fcmds.length
+        ? fcmds.map(fc => {
+            const fname = (fc.path || '').split(/[\\/]/).pop();
+            const vCnt = offAll.filter(o => o.action_key === 'open_file' && (o.action_param || '').toLowerCase() === (fc.path || '').toLowerCase()).length;
+            const vBadge = vCnt > 0
+              ? `<span style="color:#86efac;font-size:11px;">(✓ ${vCnt} صدای آفلاین)</span>`
+              : `<span style="color:#fde047;font-size:11px;">(بدون صدای آفلاین)</span>`;
+            return `<span title="${esc(fc.path)}" style="display:inline-flex;align-items:center;gap:7px;margin:4px 6px 4px 0;padding:6px 10px;border-radius:10px;background:rgba(220,38,38,.16);border:1px solid rgba(239,68,68,.32);color:#fecdd3;">📄 <b>${esc(fc.phrase)}</b> → ${esc(fname)} ${vBadge} <button onclick="recordExistingFileCmd('${esc(fc.id)}')" style="background:rgba(239,68,68,.26);border:1px solid rgba(254,202,202,.35);border-radius:7px;padding:2px 7px;color:#fff1f2;cursor:pointer;font-size:11px;font-weight:700;">🎙 ${LANG === 'fa' ? 'ضبط آفلاین' : 'Record'}</button> <button onclick="deleteFileCommand('${esc(fc.id)}')" style="background:none;border:none;color:#fca5a5;cursor:pointer;font-weight:700;">✕</button></span>`;
+          }).join('')
+        : (LANG === 'fa' ? 'هنوز دستوری برای بازکردن فایل ثبت نشده است.' : 'No custom file commands added yet.');
+    }
+    if (!d.mic_available) {
+      document.getElementById('wakeTrainStatus').textContent = 'No microphone detected on this PC — text mode inside Dynamic Island is ready.';
+    }
+  } catch (e) {}
+}
+async function saveJarvisPatch(patch) {
+  await window.pywebview.api.update_jarvis(patch);
+  if ('enabled' in patch) {
+    const a = document.getElementById('chkJarvisOn');
+    const b = document.getElementById('chkSettingsJarvisOn');
+    if (a) a.checked = !!patch.enabled;
+    if (b) b.checked = !!patch.enabled;
+  }
+  toast(t('saved'));
+}
+async function setJarvisSens(val) {
+  document.getElementById('valWakeSens').textContent = val + '%';
+  await saveJarvisPatch({ sensitivity: val / 100.0 });
+}
+async function summonJarvis() {
+  await window.pywebview.api.summon_jarvis();
+}
+async function recordWakeSample() {
+  const lbl = (document.getElementById('inpWakeLabel').value || 'Hey Geta / هی گتا').trim();
+  const st = document.getElementById('wakeTrainStatus');
+  const btn = document.getElementById('btnRecWake');
+  btn.disabled = true;
+  st.style.color = '#fca5a5';
+  st.textContent = LANG === 'fa' ? 'در حال گوش دادن (۱.۷ ثانیه)... الان بگویید «هی گتا»!' : 'Listening for 1.7s... Say "Hey Geta" now!';
+  const r = await window.pywebview.api.start_wake_training(lbl);
+  if (!r || !r.ok) {
+    btn.disabled = false;
+    st.textContent = (r && r.message) || 'Failed to start recording.';
+    return;
+  }
+  setTimeout(() => _pollTrainResult(st, btn, refreshJarvisUI, 0), 1750);
+}
+async function clearWakeSamples() {
+  await window.pywebview.api.clear_wake_samples();
+  document.getElementById('wakeTrainStatus').textContent = LANG === 'fa' ? 'نمونه‌های صوتی پاک شدند.' : 'Custom voice samples cleared.';
+  refreshJarvisUI();
+}
+async function recordOfflineCmd() {
+  const ak = document.getElementById('selOffAction').value;
+  const ap = (document.getElementById('inpOffParam').value || '').trim();
+  const selEl = document.getElementById('selOffAction');
+  const defLbl = ap || (selEl.options[selEl.selectedIndex]?.text || ak);
+  const lbl = (document.getElementById('inpOffLabel').value || defLbl).trim();
+  const st = document.getElementById('offCmdStatus');
+  const btn = document.getElementById('btnRecOffCmd');
+  btn.disabled = true;
+  st.style.color = '#fca5a5';
+  st.textContent = LANG === 'fa' ? `در حال ضبط (۱.۷ ثانیه)... عبارت «${lbl}» را بگویید!` : `Listening 1.7s... Say '${lbl}' now!`;
+  const r = await window.pywebview.api.start_offline_cmd_training(ak, ap, lbl);
+  if (!r || !r.ok) {
+    btn.disabled = false;
+    st.textContent = (r && r.message) || 'Failed to start recording.';
+    return;
+  }
+  setTimeout(() => _pollTrainResult(st, btn, refreshJarvisUI, 0), 1750);
+}
+async function deleteOfflineCmd(cmdId) {
+  await window.pywebview.api.delete_offline_cmd(cmdId);
+  refreshJarvisUI();
+}
+async function clearOfflineCmds() {
+  await window.pywebview.api.clear_offline_cmds();
+  document.getElementById('offCmdStatus').textContent = LANG === 'fa' ? 'دستورات صوتی آفلاین پاک شدند.' : 'Offline voice commands cleared.';
+  refreshJarvisUI();
+}
+async function runOfflineTest() {
+  const inp = document.getElementById('inpOffTest');
+  const out = document.getElementById('offTestOut');
+  const txt = (inp.value || '').trim();
+  if (!txt) return;
+  const r = await window.pywebview.api.run_offline_command_text(txt);
+  out.style.color = r && r.ok ? '#86efac' : '#fca5a5';
+  out.textContent = r && r.ok ? (r.reply + (r.logs && r.logs.length ? ' [' + r.logs.join(', ') + ']' : '')) : ((r && r.message) || 'Not matched');
+}
+async function browseCmdFile() {
+  const r = await window.pywebview.api.browse_command_file();
+  if (r && r.ok && r.path) {
+    document.getElementById('inpFileCmdPath').value = r.path;
+    const phr = document.getElementById('inpFileCmdPhrase');
+    if (phr && !phr.value.trim()) phr.value = (r.name || '').replace(/\.[^.]+$/, '');
+  }
+}
+async function _recordFileVoiceInternal(phrase, path, btnEl) {
+  const st = document.getElementById('fileCmdStatus');
+  if (btnEl) btnEl.disabled = true;
+  if (st) {
+    st.style.color = '#fca5a5';
+    st.textContent = LANG === 'fa'
+      ? `در حال ضبط صدای آفلاین (۱.۷ ثانیه)... عبارت «${phrase}» را الان بگویید!`
+      : `Listening 1.7s... Say "${phrase}" now!`;
+  }
+  const r = await window.pywebview.api.start_offline_cmd_training('open_file', path, phrase);
+  if (!r || !r.ok) {
+    if (btnEl) btnEl.disabled = false;
+    if (st) st.textContent = (r && r.message) || 'Failed to start voice recording.';
+    return;
+  }
+  setTimeout(() => _pollTrainResult(st, btnEl || document.getElementById('btnSaveRecFileCmd'), refreshJarvisUI, 0), 1750);
+}
+async function saveFileCommand(alsoRecord = false) {
+  const phrase = (document.getElementById('inpFileCmdPhrase').value || '').trim();
+  const path = (document.getElementById('inpFileCmdPath').value || '').trim();
+  const st = document.getElementById('fileCmdStatus');
+  const r = await window.pywebview.api.add_file_command(phrase, path);
+  if (st) {
+    st.style.color = r && r.ok ? '#86efac' : '#fca5a5';
+    st.textContent = (r && r.message) || (r && r.ok ? 'Saved.' : 'Failed.');
+  }
+  if (r && r.ok) {
+    document.getElementById('inpFileCmdPhrase').value = '';
+    document.getElementById('inpFileCmdPath').value = '';
+    refreshJarvisUI();
+    if (alsoRecord) {
+      await _recordFileVoiceInternal(phrase, path, document.getElementById('btnSaveRecFileCmd'));
+    }
+  }
+}
+async function recordExistingFileCmd(id) {
+  const item = (window.FILE_CMDS_CACHE || []).find(x => x.id === id);
+  if (!item) return;
+  await _recordFileVoiceInternal(item.phrase, item.path, document.getElementById('btnSaveRecFileCmd'));
+}
+async function deleteFileCommand(id) {
+  await window.pywebview.api.delete_file_command(id);
+  refreshJarvisUI();
+}
+
+/* VAR (Visual Action Replay) */
+async function refreshVarUI() {
+  try {
+    const d = await window.pywebview.api.list_vars();
+    const vars = d.vars || [];
+    const st = d.state || {};
+    document.getElementById('varStateBadge').textContent = (st.mode && st.mode !== 'idle') ? (st.info || st.mode) : (LANG === 'fa' ? 'آماده' : 'Idle');
+    document.getElementById('varCountBadge').textContent = vars.length + (LANG === 'fa' ? ' مورد ذخیره شده' : ' saved');
+    const el = document.getElementById('varList');
+    if (!vars.length) {
+      el.innerHTML = `<div style="font-size:12.5px;color:var(--sub);padding:12px 4px;">${LANG === 'fa' ? 'هنوز هیچ اکشنی ضبط نشده است. Alt+N را بزن تا شروع شود و با Alt+M ذخیره کن.' : 'No VAR recordings yet. Press Alt+N anywhere to record and Alt+M to save.'}</div>`;
+      return;
+    }
+    el.innerHTML = vars.map(v => {
+      const sz = v.size_bytes >= 1048576 ? (v.size_bytes / 1048576).toFixed(2) + ' MB' : Math.max(1, Math.round(v.size_bytes / 1024)) + ' KB';
+      const apps = (v.open_apps || []).slice(0, 5).map(a => `<span style="padding:2px 7px;border-radius:6px;background:rgba(255,255,255,.07);font-size:10.5px;color:#cbd5e1;">${esc(a)}</span>`).join(' ');
+      const stepSum = v.step_summary ? `<div style="font-size:11.5px;color:#fca5a5;line-height:1.5;">🧠 ${esc(v.step_summary)}</div>` : '';
+      return `
+        <div class="ctrl" style="flex-direction:column;align-items:stretch;gap:8px;padding:12px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="flex:1;font-size:13px;color:#fff1f2;">⏺ ${esc(v.name)}</strong>
+            <span style="font-size:11px;color:var(--sub);font-family:Consolas;">${v.duration_sec}s · ${v.step_count || 0} steps · ${v.event_count} ev · ${sz} / 20MB</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${apps || '<span style="font-size:11px;color:var(--sub);">Desktop</span>'}</div>
+          ${stepSum}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="spdVar_${esc(v.id)}" style="padding:4px 7px;font-size:11.5px;"><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
+            <button class="btn-p" style="background:linear-gradient(135deg,#b91c1c,#ef4444);padding:5px 12px;" onclick="playVar('${esc(v.id)}')">▶ اجرا</button>
+            <input type="text" id="renVar_${esc(v.id)}" value="${esc(v.name)}" style="flex:1;min-width:140px;padding:5px 8px;font-size:12px;">
+            <button class="btn-s" style="padding:5px 10px;" onclick="renameVar('${esc(v.id)}')">✎ ذخیره نام</button>
+            <button class="btn-d" style="padding:5px 10px;" onclick="deleteVar('${esc(v.id)}')">🗑 حذف</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {}
+}
+async function startVarRecord() {
+  const r = await window.pywebview.api.start_var_record();
+  toast((r && r.message) || 'VAR started');
+  setTimeout(refreshVarUI, 350);
+}
+async function stopVarRecord() {
+  const r = await window.pywebview.api.stop_var_record();
+  toast((r && r.message) || 'VAR stopped');
+  setTimeout(refreshVarUI, 500);
+}
+async function playVar(id) {
+  const spEl = document.getElementById('spdVar_' + id);
+  const spd = spEl ? parseFloat(spEl.value || '1') : 1.0;
+  const r = await window.pywebview.api.play_var(id, spd);
+  toast((r && r.message) || 'Playing VAR');
+}
+async function renameVar(id) {
+  const inp = document.getElementById('renVar_' + id);
+  const nm = (inp ? inp.value : '').trim();
+  if (!nm) return;
+  const r = await window.pywebview.api.rename_var(id, nm);
+  toast((r && r.message) || 'Renamed');
+  refreshVarUI();
+}
+async function deleteVar(id) {
+  const r = await window.pywebview.api.delete_var(id);
+  toast((r && r.message) || 'Deleted');
+  refreshVarUI();
+}
+
+/* Offline Background Webcam Hand-Gesture Control & Live Calibration */
+let WEBCAM_PREVIEW_TMR = null;
+let WEBCAM_ACTIONS_CACHE = [];
+let WEBCAM_WAS_RECORDING = false;
+let WEBCAM_CAL_PREVIEW = false;
+
+function resetPreviewBox() {
+  const imgEl = document.getElementById('webcamPreviewImg');
+  const phEl = document.getElementById('webcamPreviewPh');
+  const poseEl = document.getElementById('webcamLivePose');
+  const confEl = document.getElementById('webcamLiveConf');
+  if (imgEl) { imgEl.src = ''; imgEl.style.display = 'none'; }
+  if (phEl) { phEl.style.display = 'block'; }
+  if (poseEl) { poseEl.textContent = LANG === 'fa' ? '✋ دوربین خاموش است' : '✋ Camera Off'; }
+  if (confEl) { confEl.textContent = '--'; }
+  const btnP = document.getElementById('btnTogglePreview');
+  if (btnP) btnP.textContent = WEBCAM_CAL_PREVIEW ? (LANG === 'fa' ? '⏹ بستن پیش‌نمایش' : '⏹ Stop Preview') : (LANG === 'fa' ? '📷 پیش‌نمایش ضبط' : '📷 Calibration Preview');
+}
+
+function toggleCalibrationPreview() {
+  WEBCAM_CAL_PREVIEW = !WEBCAM_CAL_PREVIEW;
+  resetPreviewBox();
+  if (WEBCAM_CAL_PREVIEW) {
+    startWebcamPreviewLoop();
+  } else if (!document.getElementById('chkWebcamOn').checked) {
+    stopWebcamPreviewLoop();
+    try { window.pywebview.api.stop_webcam_preview(); } catch (e) {}
+  }
+}
+
+function startWebcamPreviewLoop() {
+  if (WEBCAM_PREVIEW_TMR) return;
+  const step = async () => {
+    const camOn = document.getElementById('chkWebcamOn') && document.getElementById('chkWebcamOn').checked;
+    if (ACTIVE_TAB !== 'webcam' || (!camOn && !WEBCAM_CAL_PREVIEW && !WEBCAM_WAS_RECORDING)) {
+      return stopWebcamPreviewLoop();
+    }
+    try {
+      const p = await window.pywebview.api.get_webcam_preview();
+      const imgEl = document.getElementById('webcamPreviewImg');
+      const phEl = document.getElementById('webcamPreviewPh');
+      if (p && p.img && imgEl && phEl) {
+        imgEl.src = p.img;
+        imgEl.style.display = 'block';
+        phEl.style.display = 'none';
+      }
+      const st = (p && p.status) || {};
+      const poseEl = document.getElementById('webcamLivePose');
+      const confEl = document.getElementById('webcamLiveConf');
+      if (poseEl) {
+        const lbl = st.gesture_label || st.gesture || 'none';
+        const hc = st.hands_count ? `[${st.hands_count}✋] ` : '';
+        poseEl.textContent = lbl !== 'none' ? (hc + lbl + ' → ' + (st.action || 'none')) : (LANG === 'fa' ? (hc + 'دستتان را مقابل دوربین بگیرید') : (hc + 'Show hand(s)'));
+      }
+      if (confEl) {
+        confEl.textContent = st.confidence ? Math.round(st.confidence * 100) + '%' : '--';
+      }
+      updateWebcamBadge(st, null);
+      document.querySelectorAll('.custom-pose-card').forEach(card => {
+        const hit = st.gesture && card.dataset.cid === st.gesture;
+        card.style.borderColor = hit ? 'rgba(134, 239, 172, 0.85)' : 'rgba(255,255,255,0.08)';
+        card.style.background = hit ? 'rgba(22, 163, 74, 0.16)' : 'rgba(255,255,255,0.025)';
+      });
+      const rec = (p && p.recording) || {};
+      const msgEl = document.getElementById('webcamRecMsg');
+      const btnEl = document.getElementById('btnRecHandPose');
+      const wizBtn = document.getElementById('btnWizRecord');
+      const wizMsg = document.getElementById('wizMsg');
+      const wizBar = document.getElementById('wizProgBar');
+      if (rec.state === 'recording') {
+        WEBCAM_WAS_RECORDING = true;
+        if (msgEl) { msgEl.style.color = '#fde047'; msgEl.textContent = `⏺ Recording... ${rec.progress || 0}%`; }
+        if (btnEl) btnEl.disabled = true;
+        if (WC_WIZ_ACTIVE) {
+          if (wizBtn) wizBtn.disabled = true;
+          if (wizBar) wizBar.style.width = (rec.progress || 10) + '%';
+          if (wizMsg) { wizMsg.style.color = '#fde047'; wizMsg.textContent = LANG === 'fa' ? `در حال ثبت دستت... ${rec.progress || 0}%` : `Capturing... ${rec.progress || 0}%`; }
+        }
+      } else if (WEBCAM_WAS_RECORDING && rec.state === 'done') {
+        WEBCAM_WAS_RECORDING = false;
+        if (btnEl) btnEl.disabled = false;
+        if (wizBtn) wizBtn.disabled = false;
+        if (msgEl) { msgEl.style.color = rec.ok ? '#86efac' : '#fca5a5'; msgEl.textContent = rec.message || 'Done.'; }
+        refreshWebcamUI();
+        if (WC_WIZ_ACTIVE && WC_WIZ_RECORDING) {
+          WC_WIZ_RECORDING = false;
+          if (rec.ok) {
+            if (wizBar) wizBar.style.width = '100%';
+            if (wizMsg) { wizMsg.style.color = '#86efac'; wizMsg.textContent = LANG === 'fa' ? '✓ عالی بود! ثبت شد...' : '✓ Captured!'; }
+            setTimeout(() => { if (WC_WIZ_ACTIVE) advanceWizardStep(); }, 650);
+          } else {
+            if (wizBar) wizBar.style.width = '0%';
+            if (wizMsg) { wizMsg.style.color = '#fca5a5'; wizMsg.textContent = rec.message || (LANG === 'fa' ? 'دوباره دستت را جلو بگیر و بزن!' : 'Try again!'); }
+          }
+        }
+      }
+    } catch (e) {}
+    const stillOn = (document.getElementById('chkWebcamOn') && document.getElementById('chkWebcamOn').checked) || WEBCAM_CAL_PREVIEW || WEBCAM_WAS_RECORDING;
+    if (ACTIVE_TAB === 'webcam' && stillOn) {
+      WEBCAM_PREVIEW_TMR = setTimeout(step, 65);
+    } else {
+      stopWebcamPreviewLoop();
+    }
+  };
+  WEBCAM_PREVIEW_TMR = setTimeout(step, 50);
+}
+
+function stopWebcamPreviewLoop() {
+  if (WEBCAM_PREVIEW_TMR) {
+    clearTimeout(WEBCAM_PREVIEW_TMR);
+    WEBCAM_PREVIEW_TMR = null;
+  }
+  const camOn = document.getElementById('chkWebcamOn') && document.getElementById('chkWebcamOn').checked;
+  if (!camOn && !WEBCAM_CAL_PREVIEW) {
+    try { window.pywebview.api.stop_webcam_preview(); } catch (e) {}
+    resetPreviewBox();
+  }
+}
+
+function updateWebcamBadge(st, wc) {
+  const badge = document.getElementById('webcamStateBadge');
+  if (!badge || !st) return;
+  if (st.error) {
+    badge.style.color = '#f87171';
+    badge.textContent = '⚠ ' + st.error;
+  } else if (st.enabled && st.active) {
+    badge.style.color = '#86efac';
+    badge.textContent = LANG === 'fa' ? '● فعال (کنترل دسکتاپ روشن)' : '● Control Active';
+  } else if (st.active) {
+    badge.style.color = '#fde047';
+    badge.textContent = LANG === 'fa' ? '● پیش‌نمایش کالیبراسیون (کنترل خاموش)' : '● Preview Only (Control Off)';
+  } else {
+    badge.style.color = '#fca5a5';
+    badge.textContent = (wc && wc.enabled) ? (LANG === 'fa' ? 'در حال آماده‌سازی...' : 'Starting...') : (LANG === 'fa' ? 'خاموش' : 'Off');
+  }
+}
+
+async function refreshWebcamUI(pollOnly = false) {
+  try {
+    const d = await window.pywebview.api.get_webcam_status();
+    const wc = d.webcam || {};
+    const st = d.status || {};
+    updateWebcamBadge(st, wc);
+    const camChk = document.getElementById('chkWebcamOn');
+    if (camChk && camChk.checked !== !!wc.enabled) {
+      camChk.checked = !!wc.enabled;
+      if (!wc.enabled && !WEBCAM_CAL_PREVIEW) stopWebcamPreviewLoop();
+      else if (wc.enabled) startWebcamPreviewLoop();
+    }
+    if (pollOnly) return;
+
+    document.getElementById('chkWebcamOn').checked = !!wc.enabled;
+    const dhChk = document.getElementById('chkCamDualHand');
+    if (dhChk) dhChk.checked = wc.dual_hand_enabled !== false;
+    document.getElementById('chkCamCustomOnly').checked = !!wc.custom_only;
+    document.getElementById('chkCamMirror').checked = wc.mirror_x !== false;
+    const sm = Math.round((wc.pointer_smoothing ?? 0.65) * 100);
+    document.getElementById('rngCamSmooth').value = sm;
+    document.getElementById('valCamSmooth').textContent = sm + '%';
+    const sp = Math.round((wc.cursor_speed ?? 1.35) * 100);
+    document.getElementById('rngCamSpeed').value = sp;
+    document.getElementById('valCamSpeed').textContent = sp + '%';
+    const sc = Math.round((wc.scroll_speed ?? 1.0) * 100);
+    document.getElementById('rngCamScroll').value = sc;
+    document.getElementById('valCamScroll').textContent = sc + '%';
+    const cf = Math.round((wc.min_confidence ?? 0.76) * 100);
+    document.getElementById('rngCamConf').value = cf;
+    document.getElementById('valCamConf').textContent = cf + '%';
+
+    const actions = d.actions || [];
+    WEBCAM_ACTIONS_CACHE = actions;
+    const recSel = document.getElementById('selCustomGestAction');
+    if (recSel && recSel.options.length === 0 && actions.length) {
+      recSel.innerHTML = actions.map(a => `<option value="${esc(a.key)}">${esc(LANG === 'fa' ? a.fa : a.en)}</option>`).join('');
+      recSel.value = 'left_click';
+    }
+
+    const customs = d.custom_gestures || [];
+    const cBadge = document.getElementById('customGestBadge');
+    if (cBadge) cBadge.textContent = customs.length + (LANG === 'fa' ? ' حرکت ضبط‌شده' : ' recorded');
+    const cList = document.getElementById('customGestList');
+    if (cList) {
+      cList.innerHTML = customs.length ? customs.map(c => {
+        const opts = actions.map(a => `<option value="${esc(a.key)}" ${a.key === c.action ? 'selected' : ''}>${esc(LANG === 'fa' ? a.fa : a.en)}</option>`).join('');
+        return `
+          <div class="ctrl custom-pose-card" data-cid="${esc(c.id)}" style="gap:10px;flex-wrap:wrap;transition:all .15s;">
+            <strong style="min-width:130px;color:#fff1f2;">✋ ${esc(c.name)}</strong>
+            <span style="font-size:11px;color:var(--sub);font-family:Consolas;">${c.frames} frames</span>
+            <select onchange="updateCustomPoseAction('${esc(c.id)}', this.value)" style="flex:1;min-width:180px;">${opts}</select>
+            <button class="btn-d" style="padding:5px 10px;" onclick="deleteCustomHandPose('${esc(c.id)}')">🗑</button>
+          </div>
+        `;
+      }).join('') : `<div style="font-size:12px;color:var(--sub);padding:6px 2px;">${LANG === 'fa' ? 'هنوز حرکت اختصاصی ضبط نکردی — بالا اسم و کارش رو انتخاب کن و روی ضبط بزن!' : 'No custom poses recorded yet. Record your exact hand poses above for best precision!'}</div>`;
+    }
+
+    const gestures = d.gestures || [];
+    const maps = wc.mappings || {};
+    const grid = document.getElementById('webcamMapGrid');
+    if (grid) {
+      grid.innerHTML = gestures.map(g => {
+        const cur = maps[g.key] || g.default || 'none';
+        const opts = actions.map(a => `<option value="${esc(a.key)}" ${a.key === cur ? 'selected' : ''}>${esc(LANG === 'fa' ? a.fa : a.en)}</option>`).join('');
+        return `<div class="ctrl" style="flex-direction:column;align-items:stretch;gap:6px;"><span style="font-weight:700;color:#fecdd3;">${esc(LANG === 'fa' ? g.fa : g.en)}</span><select onchange="saveWebcamMap('${esc(g.key)}', this.value)" style="width:100%;">${opts}</select></div>`;
+      }).join('');
+    }
+    if (!d.calibration_done && !WC_WIZ_DISMISSED && !WC_WIZ_ACTIVE && ACTIVE_TAB === 'webcam') {
+      startCalibrationWizard();
+    }
+  } catch (e) {}
+}
+
+let WC_WIZ_ACTIVE = false;
+let WC_WIZ_DISMISSED = false;
+let WC_WIZ_RECORDING = false;
+let WC_WIZ_IDX = 0;
+
+const WC_CALIB_STEPS = [
+  {
+    calKey: 'closed_fist',
+    action: 'none',
+    nameFa: 'مشت بسته (توقف / استراحت)',
+    nameEn: 'Closed Fist (Rest / Pause)',
+    promptFa: 'همه انگشتانت را کامل ببند (مشت بسته) و ۱.۶ ثانیه مقابل دوربین نگه دار تا گتا بفهمد دست بسته نباید کلیک یا باز خوانده شود.',
+    promptEn: 'Close all your fingers tightly into a fist for 1.6s so Geta learns your closed hand accurately and never misreads curled fingers as open.',
+    svg: '<svg viewBox="0 0 80 80" width="66" height="66"><circle cx="40" cy="45" r="22" fill="#dc2626" opacity="0.28" stroke="#fca5a5" stroke-width="2.5"/><text x="40" y="54" font-size="34" text-anchor="middle">✊</text></svg>'
+  },
+  {
+    calKey: 'pointer_move',
+    action: 'move_mouse',
+    nameFa: 'حرکت موس (دست راست / اشاره)',
+    nameEn: 'Move Mouse (Right Hand / Index Point)',
+    promptFa: 'انگشت اشاره (یا دست راستت در حالت دو‌دستی) را روبه‌روی دوربین نگه دار — مثل این حالت برای حرکت نشانگر موس.',
+    promptEn: 'Hold your pointing index finger (or Right hand in dual-hand mode) steady in front of the camera for cursor movement.',
+    svg: '<svg viewBox="0 0 80 80" width="66" height="66"><circle cx="40" cy="45" r="22" fill="#dc2626" opacity="0.28" stroke="#fca5a5" stroke-width="2.5"/><text x="40" y="54" font-size="34" text-anchor="middle">☝</text></svg>'
+  },
+  {
+    calKey: 'pinch_index',
+    action: 'left_click',
+    nameFa: 'نیشگون شست و اشاره (کلیک چپ و درگ)',
+    nameEn: 'Thumb + Index Pinch (Left Click & Drag)',
+    promptFa: 'نوک شست و انگشت اشاره را به هم بچسبان (در حالت دو‌دستی با دست چپ) — دقیقاً همین حالت برای کلیک چپ و درگ.',
+    promptEn: 'Touch your thumb tip and index tip together (Left hand in dual-hand mode) to calibrate Left Click & Drag.',
+    svg: '<svg viewBox="0 0 80 80" width="66" height="66"><circle cx="40" cy="45" r="22" fill="#dc2626" opacity="0.28" stroke="#fca5a5" stroke-width="2.5"/><text x="40" y="54" font-size="34" text-anchor="middle">🤏</text></svg>'
+  },
+  {
+    calKey: 'pinch_middle',
+    action: 'right_click',
+    nameFa: 'نیشگون شست و وسط (کلیک راست)',
+    nameEn: 'Thumb + Middle Pinch (Right Click)',
+    promptFa: 'نوک شست و انگشت وسطی را به هم بچسبان — همین حالت برای کلیک راست ثبت می‌شود.',
+    promptEn: 'Touch your thumb tip and middle fingertip together to calibrate Right Click.',
+    svg: '<svg viewBox="0 0 80 80" width="66" height="66"><circle cx="40" cy="45" r="22" fill="#dc2626" opacity="0.28" stroke="#fca5a5" stroke-width="2.5"/><text x="40" y="54" font-size="34" text-anchor="middle">🤌</text></svg>'
+  },
+  {
+    calKey: 'scroll_vertical',
+    action: 'scroll_vertical',
+    nameFa: 'کف دست باز / دو انگشت (اسکرول بالا و پایین)',
+    nameEn: 'Open Hand / Scroll Pose (Left Hand Up/Down)',
+    promptFa: 'کف دست (چپ) را کاملاً باز نگه دار — وقتی دست بازت را بالا یا پایین ببری صفحه نرم اسکرول می‌شود.',
+    promptEn: 'Hold your open palm cleanly toward the camera to calibrate smooth Up/Down scrolling.',
+    svg: '<svg viewBox="0 0 80 80" width="66" height="66"><circle cx="40" cy="45" r="22" fill="#dc2626" opacity="0.28" stroke="#fca5a5" stroke-width="2.5"/><text x="40" y="54" font-size="34" text-anchor="middle">🖐</text></svg>'
+  }
+];
+
+function renderWizardStep() {
+  const step = WC_CALIB_STEPS[WC_WIZ_IDX];
+  const card = document.getElementById('webcamWizardCard');
+  if (!step || !card) return;
+  card.style.display = 'block';
+  const badge = document.getElementById('wizStepBadge');
+  const title = document.getElementById('wizTitle');
+  const art = document.getElementById('wizHandArt');
+  const prm = document.getElementById('wizPrompt');
+  const bar = document.getElementById('wizProgBar');
+  const msg = document.getElementById('wizMsg');
+  if (badge) badge.textContent = LANG === 'fa' ? `مرحله ${WC_WIZ_IDX + 1} از ${WC_CALIB_STEPS.length}` : `Step ${WC_WIZ_IDX + 1} of ${WC_CALIB_STEPS.length}`;
+  if (title) title.textContent = LANG === 'fa' ? step.nameFa : step.nameEn;
+  if (art) art.innerHTML = step.svg;
+  if (prm) prm.textContent = LANG === 'fa' ? step.promptFa : step.promptEn;
+  if (bar) bar.style.width = '0%';
+  if (msg) { msg.style.color = '#fde047'; msg.textContent = LANG === 'fa' ? 'وقتی اسکلت قرمز روی دستت دیده شد دکمه‌ی ثبت را بزن.' : 'When the red hand skeleton appears, click Record Pose.'; }
+}
+
+function startCalibrationWizard() {
+  WC_WIZ_ACTIVE = true;
+  WC_WIZ_DISMISSED = false;
+  WC_WIZ_RECORDING = false;
+  WC_WIZ_IDX = 0;
+  WEBCAM_CAL_PREVIEW = true;
+  startWebcamPreviewLoop();
+  renderWizardStep();
+}
+
+async function recordWizardStep() {
+  const step = WC_CALIB_STEPS[WC_WIZ_IDX];
+  if (!step) return;
+  const msg = document.getElementById('wizMsg');
+  const btn = document.getElementById('btnWizRecord');
+  if (btn) btn.disabled = true;
+  WC_WIZ_RECORDING = true;
+  WEBCAM_WAS_RECORDING = true;
+  WEBCAM_CAL_PREVIEW = true;
+  startWebcamPreviewLoop();
+  const r = await window.pywebview.api.start_webcam_record(LANG === 'fa' ? step.nameFa : step.nameEn, step.action, step.calKey);
+  if (!r || !r.ok) {
+    WC_WIZ_RECORDING = false;
+    WEBCAM_WAS_RECORDING = false;
+    if (btn) btn.disabled = false;
+    if (msg) { msg.style.color = '#fca5a5'; msg.textContent = (r && r.message) || 'Failed to start recording'; }
+  }
+}
+
+async function advanceWizardStep() {
+  WC_WIZ_IDX += 1;
+  if (WC_WIZ_IDX >= WC_CALIB_STEPS.length) {
+    WC_WIZ_ACTIVE = false;
+    WC_WIZ_DISMISSED = true;
+    await window.pywebview.api.update_webcam({ calibration_done: true });
+    const card = document.getElementById('webcamWizardCard');
+    if (card) card.style.display = 'none';
+    const recMsg = document.getElementById('webcamRecMsg');
+    if (recMsg) {
+      recMsg.style.color = '#86efac';
+      recMsg.textContent = LANG === 'fa' ? '🎉 کالیبراسیون ۵ مرحله‌ای کامل شد و با دست خودت هماهنگ شد!' : '🎉 5-Step Calibration Complete!';
+    }
+    WEBCAM_CAL_PREVIEW = false;
+    stopWebcamPreviewLoop();
+    refreshWebcamUI();
+    return;
+  }
+  renderWizardStep();
+}
+
+function skipWizardStep() {
+  if (WC_WIZ_RECORDING) return;
+  advanceWizardStep();
+}
+
+async function closeCalibrationWizard() {
+  WC_WIZ_ACTIVE = false;
+  WC_WIZ_DISMISSED = true;
+  WC_WIZ_RECORDING = false;
+  const card = document.getElementById('webcamWizardCard');
+  if (card) card.style.display = 'none';
+  WEBCAM_CAL_PREVIEW = false;
+  stopWebcamPreviewLoop();
+}
+async function recordCustomHandPose() {
+  const nm = (document.getElementById('inpCustomGestName').value || '').trim() || (LANG === 'fa' ? 'حرکت من' : 'My Pose');
+  const act = document.getElementById('selCustomGestAction').value || 'left_click';
+  const msgEl = document.getElementById('webcamRecMsg');
+  const btn = document.getElementById('btnRecHandPose');
+  if (btn) btn.disabled = true;
+  WEBCAM_WAS_RECORDING = true;
+  WEBCAM_CAL_PREVIEW = true;
+  startWebcamPreviewLoop();
+  const r = await window.pywebview.api.start_webcam_record(nm, act);
+  if (!r || !r.ok) {
+    WEBCAM_WAS_RECORDING = false;
+    if (btn) btn.disabled = false;
+    if (msgEl) { msgEl.style.color = '#fca5a5'; msgEl.textContent = (r && r.message) || 'Error'; }
+  }
+}
+async function updateCustomPoseAction(cid, act) {
+  await window.pywebview.api.update_custom_gesture_action(cid, act);
+  toast(t('saved'));
+}
+async function deleteCustomHandPose(cid) {
+  await window.pywebview.api.delete_custom_gesture(cid);
+  refreshWebcamUI();
+}
+async function clearCustomHandPoses() {
+  await window.pywebview.api.clear_custom_gestures();
+  refreshWebcamUI();
+}
+async function saveWebcamPatch(patch) {
+  await window.pywebview.api.update_webcam(patch);
+  if ('enabled' in patch) {
+    if (patch.enabled) {
+      startWebcamPreviewLoop();
+    } else {
+      WEBCAM_CAL_PREVIEW = false;
+      stopWebcamPreviewLoop();
+      resetPreviewBox();
+    }
+  }
+  toast(t('saved'));
+  setTimeout(() => refreshWebcamUI(true), 400);
+}
+async function setWebcamPct(field, labelId, val) {
+  document.getElementById(labelId).textContent = val + '%';
+  await window.pywebview.api.update_webcam({ [field]: val / 100.0 });
+}
+async function saveWebcamMap(gestureKey, actionKey) {
+  await window.pywebview.api.update_webcam({ mappings: { [gestureKey]: actionKey } });
+  toast(t('saved'));
+}
+async function resetWebcamDefaults() {
+  await window.pywebview.api.reset_webcam_defaults();
+  toast(t('saved'));
+  refreshWebcamUI();
+}
+async function testMainServer() {
+  const r = await window.pywebview.api.test_main_server(document.getElementById('inpMainUrl').value);
+  document.getElementById('srvMsg').textContent = (r.ok ? '✓ ' : '✕ ') + r.message;
+}
+function openGetaChat() { window.pywebview.api.open_geta_chat(); }
+
+window.addEventListener('focus', () => {
+  if (INIT_DONE && ACTIVE_TAB === 'var') refreshVarUI();
+});
+window.addEventListener('pywebviewready', init);
+window.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
