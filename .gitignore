@@ -42,7 +42,6 @@ yarn-error.log*
 .env.*
 *.pem
 *.key
-desktop_app/assets/relay.bin
 
 # Desktop App Build artifacts & Installers
 desktop_app/build/
@@ -50,7 +49,6 @@ desktop_app/build_setup/
 desktop_app/dist/
 *.exe
 *.spec.bak
-*.spec
 
 # IDEs
 .vscode/
