@@ -219,11 +219,18 @@ def match_offline_voice_command(wav_bytes: bytes, threshold: float = 0.31) -> di
     best_d = 2.0
     best_item = None
     for tmpl in tmpls:
-        d = dtw_cosine_distance(feat, tmpl.get("feat"))
+        tfeat = tmpl.get("feat")
+        if tfeat is None or len(tfeat) < 8:
+            continue
+        ratio = len(feat) / float(len(tfeat))
+        if ratio < 0.55 or ratio > 1.85:
+            continue
+        d = dtw_cosine_distance(feat, tfeat)
         if d < best_d:
             best_d = d
             best_item = tmpl
-    if best_item is not None and best_d <= max(0.22, min(0.38, float(threshold) + 0.02)):
+    strict_limit = max(0.14, min(0.21, float(threshold) * 0.45))
+    if best_item is not None and best_d <= strict_limit:
         return {
             "action_key": best_item["action_key"],
             "action_param": best_item.get("action_param") or "",

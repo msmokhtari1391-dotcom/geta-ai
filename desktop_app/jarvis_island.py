@@ -101,7 +101,7 @@ class _AssistantCloudThread(QThread):
         self._sensitivity = float(sensitivity or 0.30)
         self._dictation_target = (dictation_target or "").strip().lower()
 
-    def _run_offline_only(self, strict_action_only: bool = False) -> dict | None:
+    def _run_offline_only(self, strict_action_only: bool = False, allow_audio_dtw: bool = True) -> dict | None:
         if self._text:
             off = parse_offline_command(self._text, self._lang, strict_action_only=strict_action_only)
             if off is not None:
@@ -115,17 +115,18 @@ class _AssistantCloudThread(QThread):
             return None
 
         if self._audio:
-            matched = match_offline_voice_command(self._audio, threshold=self._sensitivity)
-            if matched:
-                res = build_preset_result(matched["action_key"], matched.get("action_param", ""), is_fa=True)
-                if res:
-                    return {
-                        "ok": True,
-                        "offline": True,
-                        "transcript": f"🎙 {matched['label']}",
-                        "reply": res["reply"],
-                        "actions": res.get("actions", []),
-                    }
+            if allow_audio_dtw:
+                matched = match_offline_voice_command(self._audio, threshold=self._sensitivity)
+                if matched:
+                    res = build_preset_result(matched["action_key"], matched.get("action_param", ""), is_fa=True)
+                    if res:
+                        return {
+                            "ok": True,
+                            "offline": True,
+                            "transcript": f"🎙 {matched['label']}",
+                            "reply": res["reply"],
+                            "actions": res.get("actions", []),
+                        }
             if not strict_action_only and self._lang == "en":
                 spoken_en = recognize_wav_offline_sapi(self._audio, lang="en")
                 if spoken_en:
@@ -189,9 +190,9 @@ class _AssistantCloudThread(QThread):
             })
             return
 
-        # 2) In Online Mode: ONLY short unambiguous Windows OS actions (or user's explicit custom DTW voice commands) shortcut locally;
-        # every question, chat, greeting, price query, or request goes directly to Cloud AI.
-        instant = self._run_offline_only(strict_action_only=True)
+        # 2) In Online Mode: ONLY short unambiguous typed OS actions shortcut locally before STT;
+        # spoken voice audio ALWAYS goes to Whisper STT + AI first (never fuzzy DTW audio matching in Online Mode!).
+        instant = self._run_offline_only(strict_action_only=True, allow_audio_dtw=False)
         if instant is not None:
             self.finished_result.emit(self._req_id, instant)
             return
