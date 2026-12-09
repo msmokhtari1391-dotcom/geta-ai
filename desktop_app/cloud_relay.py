@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import wave
 import zlib
@@ -24,6 +25,24 @@ _HTTP = requests.Session()
 _HTTP.mount("https://", HTTPAdapter(pool_connections=16, pool_maxsize=16))
 _HTTP.mount("http://", HTTPAdapter(pool_connections=8, pool_maxsize=8))
 _HTTP.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GetaDesktop/2.0"})
+
+
+def get_http_session() -> requests.Session:
+    return _HTTP
+
+
+def prewarm_cloud_connections() -> None:
+    """Pre-warm TLS/DNS sockets for Groq and Gemini in background so first Hey Geta has 0 handshake lag."""
+    def _warm(u: str):
+        try:
+            _HTTP.head(u, timeout=2.0)
+        except Exception:
+            pass
+    for u in (
+        "https://api.groq.com/openai/v1/models",
+        "https://generativelanguage.googleapis.com/",
+    ):
+        threading.Thread(target=_warm, args=(u,), daemon=True).start()
 
 
 def encode_relay_blob(data: dict) -> bytes:
@@ -175,7 +194,7 @@ def transcribe_wav_groq(wav_bytes: bytes, groq_key: str) -> str | None:
         return None
     for attempt in range(2):
         try:
-            r = requests.post(
+            r = _HTTP.post(
                 "https://api.groq.com/openai/v1/audio/transcriptions",
                 headers={"Authorization": f"Bearer {groq_key}"},
                 files={"file": ("voice.wav", wav_bytes, "audio/wav")},
@@ -185,7 +204,7 @@ def transcribe_wav_groq(wav_bytes: bytes, groq_key: str) -> str | None:
                     "response_format": "verbose_json",
                     "temperature": "0.0",
                 },
-                timeout=(4.0, 8.5),
+                timeout=(2.0, 6.5),
             )
             if r.status_code == 200:
                 d = r.json()
@@ -250,10 +269,10 @@ def query_gemini_assistant(
             try:
                 gen_cfg = {
                     "temperature": 0.45,
-                    "maxOutputTokens": 300,
+                    "maxOutputTokens": 240,
                     "responseMimeType": "application/json",
                 }
-                if "gemini-3" in gm and "lite" not in gm:
+                if ("gemini-3" in gm or "gemini-2.5" in gm) and "lite" not in gm:
                     gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
                 payload = {
                     "systemInstruction": {"parts": [{"text": sys_prompt}]},
@@ -267,7 +286,7 @@ def query_gemini_assistant(
                     ],
                 }
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{gm}:generateContent?key={gk}"
-                r = _HTTP.post(url, json=payload, timeout=(3.5, 9.0))
+                r = _HTTP.post(url, json=payload, timeout=(2.0, 7.5))
                 if r.status_code != 200:
                     err_low = r.text[:160].lower()
                     if r.status_code == 404:

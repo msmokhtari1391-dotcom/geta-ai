@@ -242,10 +242,10 @@
     <div class="brand">
       <img src="geta_logo.png" alt="Geta">
       <div>
-        <div class="brand-name">Geta 2.0</div>
-        <div style="font-size:10px;color:var(--sub);letter-spacing:.3px;" data-i18n="suiteSub">THINK. UNDERSTAND. EXECUTE.</div>
+        <div class="brand-name">Geta</div>
+        <div style="font-size:11px;color:var(--sub)" data-i18n="suiteSub">Desktop Suite</div>
       </div>
-      <span class="brand-tag" style="background:rgba(239,68,68,.18);color:#fecdd3;border:1px solid rgba(239,68,68,.4);">2.0</span>
+      <span class="brand-tag">PRO</span>
     </div>
 
     <button class="btn-ai" onclick="openGetaChat()">
@@ -428,23 +428,8 @@
         </div>
       </section>
 
-      <!-- 4. VAULT, COMMAND CENTER & WI-FI -->
+      <!-- 4. VAULT & WI-FI -->
       <section class="pane" id="tab-tools">
-        <div class="card" style="border-color:rgba(239,68,68,.28);background:linear-gradient(135deg,rgba(18,6,9,.85),rgba(10,12,18,.92));">
-          <div class="card-hdr">
-            <div class="card-title" style="color:#fecdd3;">✦ Geta 2.0 Command Center</div>
-            <div style="display:flex;gap:8px;">
-              <button class="btn-s" onclick="runNetworkDoctor()">Network Doctor</button>
-              <button class="btn-s" onclick="loadDesktop2Timeline()">Timeline</button>
-            </div>
-          </div>
-          <div style="display:flex;gap:10px;margin-bottom:12px;">
-            <input type="text" id="inpSpotlight" placeholder="Spotlight / Clipboard Pro search..." style="flex:1" onkeydown="if(event.key==='Enter')runDesktop2Spotlight()">
-            <button class="btn-p" onclick="runDesktop2Spotlight()">Search</button>
-          </div>
-          <div class="list" id="desktop2ToolsOut" style="max-height:220px;overflow-y:auto;"></div>
-        </div>
-
         <div class="card">
           <div class="card-hdr">
             <div class="card-title" data-i18n="notesTitle">Quick Notes & Clipboard</div>
@@ -486,14 +471,6 @@
               <span id="srvMsg" style="font-size:12.5px;color:#93c5fd;"></span>
             </div>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="card-hdr">
-            <div class="card-title">✦ Geta 2.0 Permission Center</div>
-            <button class="btn-s" onclick="refreshDesktop2Permissions()">↻ Refresh</button>
-          </div>
-          <div class="grid-ctrl" id="permCenterGrid"></div>
         </div>
 
         <div class="card">
@@ -1005,8 +982,6 @@ function switchTab(tab) {
   updateHeaderTitle();
   if (tab === 'var') refreshVarUI();
   if (tab === 'jarvis') refreshJarvisUI();
-  if (tab === 'tools') loadDesktop2Timeline();
-  if (tab === 'settings') refreshDesktop2Permissions();
   if (tab === 'webcam') {
     refreshWebcamUI();
     if (document.getElementById('chkWebcamOn').checked || WEBCAM_CAL_PREVIEW) {
@@ -2084,74 +2059,6 @@ async function testMainServer() {
   document.getElementById('srvMsg').textContent = (r.ok ? '✓ ' : '✕ ') + r.message;
 }
 function openGetaChat() { window.pywebview.api.open_geta_chat(); }
-
-async function runDesktop2Spotlight() {
-  const q = (document.getElementById('inpSpotlight')?.value || '').trim();
-  const out = document.getElementById('desktop2ToolsOut');
-  if (!out) return;
-  try {
-    const [sp, cl] = await Promise.all([
-      window.pywebview.api.desktop2_spotlight(q),
-      window.pywebview.api.desktop2_clipboard_search(q),
-    ]);
-    const rows = [];
-    (sp.results || []).forEach(r => rows.push(`<div class="list-item"><span><b>[Spotlight]</b> ${escapeHtml(r.title || r.name || JSON.stringify(r))}</span><span style="color:var(--sub);font-size:11px;">${escapeHtml(r.category || r.kind || '')}</span></div>`));
-    (cl.items || []).forEach(c => rows.push(`<div class="list-item"><span><b>[Clipboard]</b> ${escapeHtml((c.text || '').slice(0, 90))}</span><span style="color:var(--sub);font-size:11px;">${escapeHtml(c.ts || '')}</span></div>`));
-    out.innerHTML = rows.length ? rows.join('') : '<div class="list-item" style="color:var(--sub)">No matching items.</div>';
-  } catch (e) {
-    out.innerHTML = `<div class="list-item" style="color:#fca5a5">${escapeHtml(String(e))}</div>`;
-  }
-}
-
-async function runNetworkDoctor() {
-  const out = document.getElementById('desktop2ToolsOut');
-  if (!out) return;
-  out.innerHTML = '<div class="list-item" style="color:var(--sub)">Running Network Doctor...</div>';
-  try {
-    const res = await window.pywebview.api.desktop2_network_doctor();
-    const checks = res.checks || [];
-    out.innerHTML = checks.length
-      ? checks.map(c => `<div class="list-item"><span>${c.ok ? '✓' : '✕'} <b>${escapeHtml(c.target || c.name || 'Check')}</b></span><span style="color:var(--sub);font-size:12px;">${escapeHtml(c.detail || (c.latency_ms ? c.latency_ms + 'ms' : ''))}</span></div>`).join('')
-      : `<div class="list-item">${escapeHtml(JSON.stringify(res))}</div>`;
-  } catch (e) {
-    out.innerHTML = `<div class="list-item" style="color:#fca5a5">${escapeHtml(String(e))}</div>`;
-  }
-}
-
-async function loadDesktop2Timeline() {
-  const out = document.getElementById('desktop2ToolsOut');
-  if (!out) return;
-  try {
-    const res = await window.pywebview.api.desktop2_timeline(15);
-    const evs = res.events || [];
-    out.innerHTML = evs.length
-      ? evs.map(ev => `<div class="list-item"><span><b>${escapeHtml(ev.kind || ev.type || 'event')}</b> · ${escapeHtml(ev.summary || ev.title || '')}</span><span style="color:var(--sub);font-size:11px;">${escapeHtml(ev.ts || '')}</span></div>`).join('')
-      : '<div class="list-item" style="color:var(--sub)">Timeline is ready (no recent events yet).</div>';
-  } catch (e) {}
-}
-
-async function refreshDesktop2Permissions() {
-  const grid = document.getElementById('permCenterGrid');
-  if (!grid) return;
-  try {
-    const res = await window.pywebview.api.desktop2_permissions();
-    const policies = res.policies || {};
-    const scopes = Object.keys(policies);
-    grid.innerHTML = scopes.map(s => {
-      const level = String(policies[s] || 'ask');
-      const on = level === 'allow';
-      return `<div class="ctrl"><span>${escapeHtml(s.toUpperCase())} <small style="color:var(--sub)">(${escapeHtml(level)})</small></span><label class="switch"><input type="checkbox" ${on ? 'checked' : ''} onchange="toggleDesktop2Perm('${escapeHtml(s)}', this.checked)"><span class="slider"></span></label></div>`;
-    }).join('');
-  } catch (e) {}
-}
-
-async function toggleDesktop2Perm(scope, allow) {
-  try {
-    await window.pywebview.api.desktop2_set_permission(scope, allow ? 'allow' : 'ask');
-    toast(t('saved'));
-    refreshDesktop2Permissions();
-  } catch (e) {}
-}
 
 window.addEventListener('focus', () => {
   if (INIT_DONE && ACTIVE_TAB === 'var') refreshVarUI();

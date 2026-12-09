@@ -40,13 +40,16 @@ from PyQt6.QtWidgets import (
 
 from cloud_relay import (
     build_assistant_system_prompt,
+    get_http_session,
     load_relay_keys,
+    prewarm_cloud_connections,
     query_gemini_assistant,
     query_groq_assistant,
     query_keyless_pollinations,
     synthesize_gemini_tts,
     transcribe_wav_groq,
 )
+from concurrent.futures import ThreadPoolExecutor
 from config import CLOUDFLARE_GETA_URL, DEFAULT_GETA_URL, get_ordered_server_urls, load_config
 from jarvis_actions import (
     build_preset_result,
@@ -60,6 +63,18 @@ from voice_engine import match_offline_voice_command, recognize_wav_offline_sapi
 
 _LAST_FAST_AI_EP = CLOUDFLARE_GETA_URL
 GLOW_PAD = 14
+_APP_LIST_CACHE: tuple[float, list[str]] = (0.0, [])
+
+
+def _get_cached_app_names(limit: int = 150) -> list[str]:
+    global _APP_LIST_CACHE
+    now = time.time()
+    ts, cached = _APP_LIST_CACHE
+    if cached and (now - ts) < 60.0:
+        return cached
+    apps = list_app_names(limit)
+    _APP_LIST_CACHE = (now, apps)
+    return apps
 
 
 class _AssistantCloudThread(QThread):
@@ -197,17 +212,11 @@ class _AssistantCloudThread(QThread):
             self.finished_result.emit(self._req_id, instant)
             return
 
-        stats = {}
-        try:
-            stats = SystemMetricsReader().sample()
-        except Exception:
-            pass
-
-        apps = list_app_names(150)
+        user_txt = self._text
+        wav_in = self._audio
         relay = load_relay_keys()
         gem_keys = relay.get("gemini_keys") or []
         groq_key = relay.get("groq_key") or ""
-        sys_prompt = build_assistant_system_prompt("محمدصدرا", apps, stats, self._lang)
         headers = {"Content-Type": "application/json"}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
@@ -217,12 +226,30 @@ class _AssistantCloudThread(QThread):
         last_err_txt = ""
         global _LAST_FAST_AI_EP
 
-        user_txt = self._text
-        wav_in = self._audio
-
-        # Stage 1: Ultra-fast Groq Whisper STT on spoken audio (~1.0s, Persian + English)
+        # Launch Groq Whisper STT immediately in parallel with local stats/app-list prep (0ms prep overhead!)
+        stt_future = None
+        pool = None
         if wav_in and not user_txt and groq_key:
-            stt_txt = transcribe_wav_groq(wav_in, groq_key)
+            pool = ThreadPoolExecutor(max_workers=1)
+            stt_future = pool.submit(transcribe_wav_groq, wav_in, groq_key)
+
+        stats = {}
+        try:
+            stats = SystemMetricsReader().sample()
+        except Exception:
+            pass
+        apps = _get_cached_app_names(150)
+        sys_prompt = build_assistant_system_prompt("محمدصدرا", apps, stats, self._lang)
+
+        # Stage 1: Collect parallel Groq Whisper STT result
+        if stt_future is not None:
+            try:
+                stt_txt = stt_future.result(timeout=8.5)
+            except Exception:
+                stt_txt = None
+            finally:
+                if pool is not None:
+                    pool.shutdown(wait=False)
             if stt_txt is not None:
                 if not stt_txt.strip():
                     self.finished_result.emit(self._req_id, {
@@ -274,11 +301,11 @@ class _AssistantCloudThread(QThread):
             }
             for ep in self._endpoints:
                 try:
-                    r = requests.post(
+                    r = get_http_session().post(
                         ep.rstrip("/") + "/api/jarvis",
                         json=payload,
                         headers=headers,
-                        timeout=(3.0, 8.0),
+                        timeout=(2.0, 7.0),
                     )
                     if r.status_code == 200:
                         d = r.json()
@@ -505,6 +532,7 @@ class AssistantIslandWindow(QWidget):
         if self._audio_player is not None:
             self._audio_player.speaking_started.connect(self._on_tts_started)
             self._audio_player.speaking_finished.connect(self._on_tts_finished)
+        prewarm_cloud_connections()
 
     def _build_ui(self):
         self.setStyleSheet("""

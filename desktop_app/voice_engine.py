@@ -797,7 +797,7 @@ class VoiceCaptureEngine(QObject):
                         self._cmd_peak_rms = rms
                 elapsed = now - self._speech_start_ts
                 silence = now - self._last_voice_ts
-                if (silence >= 0.85 and elapsed >= 0.45) or elapsed >= 15.0:
+                if (silence >= 0.45 and elapsed >= 0.35) or elapsed >= 15.0:
                     if self._cmd_voiced_chunks >= 4 and self._cmd_peak_rms >= 0.0095 and len(self._active_buf) >= 3200:
                         wav_bytes = pcm_to_wav_bytes(bytes(self._active_buf))
                         self._active_buf.clear()
@@ -842,8 +842,8 @@ class VoiceCaptureEngine(QObject):
                     self._last_voice_ts = now
                 elapsed = now - self._speech_start_ts
                 silence = now - self._last_voice_ts
-                min_el = 0.24 if self._followup_open else 0.40
-                min_sil = 0.30 if self._followup_open else 0.38
+                min_el = 0.20 if self._followup_open else 0.30
+                min_sil = 0.20 if self._followup_open else 0.26
                 if (silence >= min_sil and elapsed >= min_el) or elapsed >= 2.2:
                     pcm = np.frombuffer(bytes(self._active_buf[: (len(self._active_buf) // 2) * 2]), dtype=np.int16)
                     self._active_buf.clear()
