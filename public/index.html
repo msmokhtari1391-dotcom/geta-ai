@@ -1774,7 +1774,7 @@
 <!-- Left Navigation Drawer (Gemini-Exact Layout) -->
 <div class="nav-drawer" id="navDrawer">
   <div class="drawer-top">
-    <span class="drawer-brand">Geta</span>
+    <span class="drawer-brand">Geta <span style="font-size:11px;padding:2px 7px;border-radius:999px;background:rgba(239,68,68,.2);color:#fecdd3;border:1px solid rgba(239,68,68,.4);vertical-align:middle;margin-left:4px;">2.0</span></span>
     <div style="display:flex;gap:4px;">
       <button class="icon-btn" id="drawerSearchBtn" title="Search chats" onclick="filterHistoryPrompt()">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -1808,6 +1808,10 @@
   <button class="drawer-nav-item" onclick="openMarketModal()">
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#81c995" stroke-width="1.9"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
     <span>Live Market & Charts (دلار و طلا)</span>
+  </button>
+  <button class="drawer-nav-item" onclick="window.location.href='/v2'">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="1.9"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+    <span>Geta 2.0 Workspace (Agent · Memory)</span>
   </button>
   <button class="drawer-nav-item" onclick="openPlusFromDrawer()">
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
