@@ -61,8 +61,16 @@ if _REQ is not None:
         _HTTP.mount("http://", _HTTPAdapter(pool_connections=16, pool_maxsize=32))
 
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
+MOBILE_DIR = os.path.join(BASE_DIR, "mobile")
 DATA_DIR = WA.DATA_DIR
 os.makedirs(DATA_DIR, exist_ok=True)
+
+try:
+    from geta_core.web_v2_router import GetaWebV2Backend
+    _V2_BACKEND = GetaWebV2Backend(DATA_DIR)
+except Exception as _v2_err:
+    print("[Geta] v2 backend init note:", _v2_err, flush=True)
+    _V2_BACKEND = None
 
 USERS_FILE = WA.USERS_FILE
 SESSIONS_FILE = WA.SESSIONS_FILE
@@ -1281,6 +1289,26 @@ class GetaHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": str(e)})
             return
 
+        if path in ("/v2", "/mobile", "/mobile/manifest.json"):
+            target_map = {
+                "/v2": (os.path.join(PUBLIC_DIR, "v2.html"), "text/html; charset=utf-8"),
+                "/mobile": (os.path.join(MOBILE_DIR, "index.html"), "text/html; charset=utf-8"),
+                "/mobile/manifest.json": (os.path.join(MOBILE_DIR, "manifest.json"), "application/manifest+json; charset=utf-8"),
+            }
+            f_path, ctype = target_map[path]
+            try:
+                with open(f_path, "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception as e:
+                self._send_json(500, {"ok": False, "error": str(e)})
+            return
+
         if path.startswith("/api/media/"):
             fname = os.path.basename(path[len("/api/media/"):])
             fpath = os.path.join(MEDIA_DIR, fname)
@@ -1353,6 +1381,14 @@ class GetaHandler(BaseHTTPRequestHandler):
             if not u:
                 return self._send_json(401, {"ok": False, "error": "Unauthorized"})
             return self._send_json(200, {"ok": True, "books": list_user_books(email)})
+
+        if path.startswith("/api/v2/") and _V2_BACKEND is not None:
+            email, u = get_user_by_token(self._token())
+            if not u:
+                return self._send_json(401, {"ok": False, "error": "Unauthorized"})
+            res = _V2_BACKEND.handle_get(path, email, email, u.get("name", "User"), u.get("plan", "free"))
+            if res is not None:
+                return self._send_json(res[0], res[1])
 
         self._send_json(404, {"ok": False, "error": "Not found"})
 
@@ -1836,6 +1872,11 @@ class GetaHandler(BaseHTTPRequestHandler):
 
         if path == "/api/pixel_draw":
             return self._handle_ai_pixel_draw(email, u, body)
+
+        if path.startswith("/api/v2/") and _V2_BACKEND is not None:
+            res = _V2_BACKEND.handle_post(path, body, email, email, u.get("name", "User"), u.get("plan", "free"))
+            if res is not None:
+                return self._send_json(res[0], res[1])
 
         self._send_json(404, {"ok": False, "error": "Not found"})
 

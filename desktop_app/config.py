@@ -136,7 +136,38 @@ def default_config() -> dict:
         },
         "notes": [],
         "launchers": [],
+        **_load_core_defaults(),
     }
+
+
+def _load_core_defaults() -> dict:
+    root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    if root_dir not in sys.path:
+        sys.path.insert(0, root_dir)
+    try:
+        from geta_core.config_schema import build_default_core_config
+        return build_default_core_config()
+    except Exception:
+        return {
+            "permissions": {
+                "files": "ask",
+                "applications": "allow",
+                "microphone": "ask",
+                "camera": "ask",
+                "screen_capture": "ask",
+                "system_settings": "ask",
+                "automation": "ask",
+                "remote_devices": "deny",
+                "cloud_sync": "ask",
+            },
+            "intelligence": {
+                "default_tier": "Auto",
+                "preserve_quality_over_latency": True,
+                "allow_tool_execution": True,
+                "default_tool_timeout_sec": 15.0,
+                "max_history_turns": 16,
+            },
+        }
 
 
 def _deep_merge(base: dict, override: dict) -> dict:

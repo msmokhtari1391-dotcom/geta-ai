@@ -21,7 +21,10 @@ python -m PyInstaller `
     --windowed `
     --name "Geta" `
     --icon "assets\geta.ico" `
+    --paths ".." `
     --add-data "assets;assets" `
+    --add-data "..\geta_core;geta_core" `
+    --hidden-import "geta_core" `
     --hidden-import "PyQt6.sip" `
     --hidden-import "PyQt6.QtMultimedia" `
     --collect-all "PyQt6.QtMultimedia" `

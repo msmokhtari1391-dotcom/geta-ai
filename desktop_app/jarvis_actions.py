@@ -1140,3 +1140,127 @@ def parse_offline_command(text: str, lang: str = "fa", strict_action_only: bool 
 
 # Backwards-compatible alias
 try_offline_jarvis_command = parse_offline_command
+
+_CORE_RUNTIME_CACHE = None
+
+
+def get_core_runtime():
+    """Return shared Phase-1 Geta 2.0 (PermissionCenter, GetaToolRegistry, GetaIntelligenceCore) wired to desktop actions."""
+    global _CORE_RUNTIME_CACHE
+    if _CORE_RUNTIME_CACHE is not None:
+        return _CORE_RUNTIME_CACHE
+    root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    if root_dir not in sys.path:
+        sys.path.insert(0, root_dir)
+    from geta_core import (
+        AuditLogger,
+        GetaIntelligenceCore,
+        GetaToolRegistry,
+        PermissionCenter,
+        register_builtin_desktop_tools,
+    )
+    cfg = load_config()
+    perm_store = os.path.join(get_app_data_dir(), "permissions.json")
+    audit = AuditLogger()
+    perms = PermissionCenter(
+        store_path=perm_store,
+        initial_policies=cfg.get("permissions") if isinstance(cfg.get("permissions"), dict) else None,
+        audit_logger=audit,
+    )
+    reg = GetaToolRegistry(permission_center=perms, audit_logger=audit)
+    register_builtin_desktop_tools(
+        reg,
+        lambda acts, allow_dangerous=False: execute_assistant_actions(acts, allow_dangerous=allow_dangerous),
+    )
+    core = GetaIntelligenceCore(
+        registry=reg,
+        audit_logger=audit,
+        preserve_quality=bool((cfg.get("intelligence") or {}).get("preserve_quality_over_latency", True)),
+    )
+    _CORE_RUNTIME_CACHE = (perms, reg, core)
+    return _CORE_RUNTIME_CACHE
+
+
+_PHASE2_RUNTIME_CACHE = None
+
+
+def get_phase2_runtime() -> dict:
+    """Return full Geta 2.0 Phase-2 runtime (memory, agent, vision, autopilot, live_context, voice2)."""
+    global _PHASE2_RUNTIME_CACHE
+    if _PHASE2_RUNTIME_CACHE is not None:
+        return _PHASE2_RUNTIME_CACHE
+    perms, reg, core = get_core_runtime()
+    from geta_core import (
+        GetaAgentEngine,
+        GetaAutopilot,
+        GetaLiveContext,
+        GetaMemoryStore,
+        GetaVisionEngine,
+        VoicePipeline2,
+        WakeWordGate,
+    )
+    cfg = load_config()
+    jcfg = cfg.get("jarvis") or {}
+    mem = GetaMemoryStore(
+        store_path=os.path.join(get_app_data_dir(), "memory.json"),
+        permission_center=perms,
+        audit_logger=core.audit,
+    )
+    agent = GetaAgentEngine(core=core, registry=reg, memory=mem, audit_logger=core.audit)
+    vision = GetaVisionEngine(permission_center=perms, audit_logger=core.audit)
+    live_ctx = GetaLiveContext(permission_center=perms, memory_store=mem, audit_logger=core.audit)
+    autopilot = GetaAutopilot(permission_center=perms, audit_logger=core.audit)
+    wake = WakeWordGate(
+        sensitivity=float(jcfg.get("sensitivity", 0.30)),
+        permission_center=perms,
+        audit_logger=core.audit,
+    )
+    voice2 = VoicePipeline2(
+        core=core,
+        wake_gate=wake,
+        memory=mem,
+        system_state_fn=lambda: SystemMetricsReader().sample(),
+        apps_fn=lambda: list_app_names(150),
+        audit_logger=core.audit,
+    )
+    _PHASE2_RUNTIME_CACHE = {
+        "permissions": perms,
+        "registry": reg,
+        "core": core,
+        "memory": mem,
+        "agent": agent,
+        "vision": vision,
+        "live_context": live_ctx,
+        "autopilot": autopilot,
+        "voice2": voice2,
+    }
+    return _PHASE2_RUNTIME_CACHE
+
+
+_PHASE3_RUNTIME_CACHE = None
+
+
+def get_phase3_runtime() -> dict:
+    """Return full Geta 2.0 Phase-3 ecosystem runtime (Phase 2 + Desktop 2.0 Hub, Identity & Sync)."""
+    global _PHASE3_RUNTIME_CACHE
+    if _PHASE3_RUNTIME_CACHE is not None:
+        return _PHASE3_RUNTIME_CACHE
+    rt = dict(get_phase2_runtime())
+    from geta_core.desktop2 import GetaDesktop2Hub
+    from geta_core.sync import GetaIdentityManager, GetaSyncEngine
+
+    app_dir = get_app_data_dir()
+    audit = rt["core"].audit
+    desktop2 = GetaDesktop2Hub(
+        app_data_dir=app_dir,
+        permissions=rt["permissions"],
+        registry=rt["registry"],
+        memory=rt["memory"],
+        audit=audit,
+        apps_fn=lambda: list_app_names(150),
+    )
+    identity = GetaIdentityManager(store_path=os.path.join(app_dir, "identity.json"), audit_logger=audit)
+    sync = GetaSyncEngine(store_path=os.path.join(app_dir, "sync.json"), permission_center=rt["permissions"], audit_logger=audit)
+    rt.update({"desktop2": desktop2, "identity": identity, "sync": sync})
+    _PHASE3_RUNTIME_CACHE = rt
+    return _PHASE3_RUNTIME_CACHE

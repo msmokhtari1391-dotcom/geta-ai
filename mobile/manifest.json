@@ -1,0 +1,10 @@
+{
+  "name": "Geta 2.0 Mobile Companion",
+  "short_name": "Geta 2.0",
+  "start_url": "/mobile",
+  "display": "standalone",
+  "background_color": "#05060a",
+  "theme_color": "#dc2626",
+  "orientation": "portrait",
+  "icons": []
+}

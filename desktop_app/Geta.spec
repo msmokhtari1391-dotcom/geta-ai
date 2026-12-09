@@ -1,9 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('assets', 'assets')]
+datas = [('assets', 'assets'), ('../geta_core', 'geta_core')]
 binaries = []
-hiddenimports = ['PyQt6.sip', 'PyQt6.QtMultimedia', 'numpy', 'cv2', 'webview.platforms.edgechromium']
+hiddenimports = ['geta_core', 'PyQt6.sip', 'PyQt6.QtMultimedia', 'numpy', 'cv2', 'webview.platforms.edgechromium']
 tmp_ret = collect_all('PyQt6.QtMultimedia')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('mediapipe')
@@ -18,7 +18,7 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 a = Analysis(
     ['main_desktop.py'],
-    pathex=[],
+    pathex=['..'],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

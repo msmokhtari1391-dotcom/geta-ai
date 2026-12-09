@@ -1,0 +1,11 @@
+{
+  "ext_id": "com.geta.text_metrics",
+  "name": "Geta Text Metrics",
+  "version": "1.0.0",
+  "min_core_version": "2.0.0",
+  "entry_file": "plugin.py",
+  "handler_name": "run",
+  "declared_permissions": [],
+  "timeout_sec": 3.0,
+  "description": "Computes word count, character count, and line count inside sandboxed runtime."
+}

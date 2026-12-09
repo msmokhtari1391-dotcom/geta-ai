@@ -13,6 +13,7 @@ import wave
 import zlib
 
 import requests
+from requests.adapters import HTTPAdapter
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 RESOURCE_DIR = getattr(sys, "_MEIPASS", APP_DIR)
@@ -20,6 +21,8 @@ _XOR_KEY = b"GetaDesktopRelay2026UltraFast!"
 _COOL: dict[str, float] = {}
 _KEYS_CACHE: dict | None = None
 _HTTP = requests.Session()
+_HTTP.mount("https://", HTTPAdapter(pool_connections=16, pool_maxsize=16))
+_HTTP.mount("http://", HTTPAdapter(pool_connections=8, pool_maxsize=8))
 _HTTP.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GetaDesktop/2.0"})
 
 

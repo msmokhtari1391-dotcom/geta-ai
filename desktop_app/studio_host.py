@@ -554,6 +554,43 @@ class StudioBridgeApi:
         self._send_ipc("RELOAD_CONFIG")
         return {"ok": True, "webcam": cfg["webcam"]}
 
+    # ---- Geta Desktop 2.0 & Ecosystem Bridge APIs ----
+    def desktop2_spotlight(self, query: str = "") -> dict:
+        from jarvis_actions import get_phase3_runtime
+        rt = get_phase3_runtime()
+        return {"ok": True, "results": rt["desktop2"].spotlight.search(query)}
+
+    def desktop2_network_doctor(self) -> dict:
+        from jarvis_actions import get_phase3_runtime
+        rt = get_phase3_runtime()
+        return {"ok": True, **rt["desktop2"].network_doctor.diagnose()}
+
+    def desktop2_spaces(self) -> dict:
+        from jarvis_actions import get_phase3_runtime
+        rt = get_phase3_runtime()
+        return {"ok": True, "spaces": rt["desktop2"].spaces.list_spaces()}
+
+    def desktop2_clipboard_search(self, query: str = "") -> dict:
+        from jarvis_actions import get_phase3_runtime
+        rt = get_phase3_runtime()
+        return {"ok": True, "items": rt["desktop2"].clipboard.search(query)}
+
+    def desktop2_timeline(self, limit: int = 30) -> dict:
+        from jarvis_actions import get_phase3_runtime
+        rt = get_phase3_runtime()
+        return {"ok": True, "events": rt["desktop2"].timeline(limit=limit)}
+
+    def desktop2_permissions(self) -> dict:
+        from jarvis_actions import get_phase3_runtime
+        rt = get_phase3_runtime()
+        return {"ok": True, "policies": rt["permissions"].get_all_policies()}
+
+    def desktop2_set_permission(self, scope: str, level: str) -> dict:
+        from jarvis_actions import get_phase3_runtime
+        rt = get_phase3_runtime()
+        rt["permissions"].set_policy(scope, level, persist=True)
+        return {"ok": True, "policies": rt["permissions"].get_all_policies()}
+
 
 def run_studio_window(ipc_port: int = 0, initial_tab: str = "widgets", icon_path: str = ""):
     from prereqs import ensure_webview2_installed
