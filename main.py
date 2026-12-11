@@ -61,16 +61,9 @@ if _REQ is not None:
         _HTTP.mount("http://", _HTTPAdapter(pool_connections=16, pool_maxsize=32))
 
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
-MOBILE_DIR = os.path.join(BASE_DIR, "mobile")
 DATA_DIR = WA.DATA_DIR
 os.makedirs(DATA_DIR, exist_ok=True)
-
-try:
-    from geta_core.web_v2_router import GetaWebV2Backend
-    _V2_BACKEND = GetaWebV2Backend(DATA_DIR)
-except Exception as _v2_err:
-    print("[Geta] v2 backend init note:", _v2_err, flush=True)
-    _V2_BACKEND = None
+_V2_BACKEND = None
 
 USERS_FILE = WA.USERS_FILE
 SESSIONS_FILE = WA.SESSIONS_FILE
@@ -189,42 +182,60 @@ PLAN_LIMITS = {
 
 MODEL_ROUTING = {
     "Auto": {
-        "nvidia": [],
-        "gemini": ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite"],
+        "cerebras": ["gpt-oss-120b", "qwen-3.8-27b"],
+        "groq": ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+        "nvidia": ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b"],
+        "gemini": ["gemini-flash-lite-latest", "gemini-3-flash-preview"],
         "openrouter": [
-            "google/gemma-4-31b-it:free",
-            "google/gemma-4-26b-a4b-it:free",
             "nvidia/nemotron-3.5-lightning:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
             "openrouter/free",
         ],
         "think": False,
         "temp": 0.7,
     },
     "Neon": {
-        "nvidia": [],
-        "gemini": ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"],
-        "openrouter": ["google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free", "openrouter/free"],
+        "cerebras": ["qwen-3.8-27b", "gpt-oss-120b"],
+        "groq": ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+        "nvidia": ["nvidia/nemotron-3.5-lightning-30b-a3b"],
+        "gemini": ["gemini-flash-lite-latest"],
+        "openrouter": ["nvidia/nemotron-3.5-lightning:free", "openrouter/free"],
         "think": False,
         "temp": 0.65,
     },
     "Hydrogen": {
-        "nvidia": [],
-        "gemini": ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-flash-latest", "gemini-flash-lite-latest"],
-        "openrouter": ["nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free", "openrouter/free"],
+        "cerebras": ["gpt-oss-120b", "qwen-3.8-27b"],
+        "groq": ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"],
+        "nvidia": [
+            "nvidia/nemotron-3-ultra-550b-a55b",
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "mistralai/mistral-large-4-1t-a52b",
+            "minimaxai/minimax-m3.1-flash",
+        ],
+        "gemini": ["gemini-3-flash-preview", "gemini-flash-lite-latest"],
+        "openrouter": [
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "nvidia/nemotron-3.5-lightning:free",
+            "openrouter/free",
+        ],
         "think": False,
-        "temp": 0.45,
+        "temp": 0.35,
     },
     "Argon": {
-        "nvidia": [],
-        "gemini": ["gemini-3.1-pro-preview", "gemini-pro-latest", "gemini-3-flash-preview", "gemini-3.5-flash"],
-        "openrouter": ["nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free", "openrouter/free"],
+        "cerebras": ["gpt-oss-120b"],
+        "groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
+        "nvidia": ["nvidia/nemotron-3-ultra-550b-a55b", "mistralai/mistral-large-4-1t-a52b"],
+        "gemini": ["gemini-3.1-pro-preview", "gemini-3-flash-preview"],
+        "openrouter": ["nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"],
         "think": True,
         "temp": 0.55,
     },
     "Carbon": {
-        "nvidia": [],
-        "gemini": ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"],
-        "openrouter": ["google/gemma-4-31b-it:free", "nvidia/nemotron-3.5-super-vl:free", "openrouter/free"],
+        "cerebras": ["qwen-3.8-27b", "gpt-oss-120b"],
+        "groq": ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"],
+        "nvidia": ["nvidia/nemotron-3.5-lightning-30b-a3b", "minimaxai/minimax-m3.1-flash"],
+        "gemini": ["gemini-3-flash-preview", "gemini-flash-lite-latest"],
+        "openrouter": ["nvidia/nemotron-3.5-lightning:free", "openrouter/free"],
         "think": False,
         "temp": 0.85,
     },
@@ -1289,26 +1300,6 @@ class GetaHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": str(e)})
             return
 
-        if path in ("/v2", "/mobile", "/mobile/manifest.json"):
-            target_map = {
-                "/v2": (os.path.join(PUBLIC_DIR, "v2.html"), "text/html; charset=utf-8"),
-                "/mobile": (os.path.join(MOBILE_DIR, "index.html"), "text/html; charset=utf-8"),
-                "/mobile/manifest.json": (os.path.join(MOBILE_DIR, "manifest.json"), "application/manifest+json; charset=utf-8"),
-            }
-            f_path, ctype = target_map[path]
-            try:
-                with open(f_path, "rb") as f:
-                    data = f.read()
-                self.send_response(200)
-                self.send_header("Content-Type", ctype)
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-            except Exception as e:
-                self._send_json(500, {"ok": False, "error": str(e)})
-            return
-
         if path.startswith("/api/media/"):
             fname = os.path.basename(path[len("/api/media/"):])
             fpath = os.path.join(MEDIA_DIR, fname)
@@ -2035,14 +2026,14 @@ class GetaHandler(BaseHTTPRequestHandler):
         ))
 
         active_book_ids = body.get("activeBookIds")
-        f_books = _BG_POOL.submit(lookup_textbook_context, email, last_user_txt, active_book_ids)
+        f_books = _BG_POOL.submit(lookup_textbook_context, email, last_user_txt, active_book_ids) if (active_book_ids or is_textbook_query) else None
         f_mkt = None
         if is_market_query:
             emit({"status": "در حال دریافت نرخ لحظه‌ای و نمودار بازار..."})
             rk_m = "30d" if re.search(r"(ماه|۳۰|30)", last_user_txt) else ("24h" if re.search(r"(ساعت|امروز|۲۴|24)", last_user_txt) else "7d")
             f_mkt = _BG_POOL.submit(fetch_market_data, rk_m)
 
-        book_ctx, book_titles, youtube_urls = f_books.result()
+        book_ctx, book_titles, youtube_urls = f_books.result() if f_books is not None else ("", [], [])
         for m_yt in re.findall(r"https?://(?:www\.)?(?:youtube\.com/watch\?v=[a-zA-Z0-9_-]{11}|youtu\.be/[a-zA-Z0-9_-]{11}|youtube\.com/shorts/[a-zA-Z0-9_-]{11})", last_user_txt):
             yid = _extract_youtube_id(m_yt)
             if yid:
@@ -2157,6 +2148,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                 + "Always use [EXACT CONTENT FROM USER'S NOTEBOOK/TEXTBOOK SOURCES], [LIVE MARKET DATA NOW], [LIVE WEB SEARCH & PAGE CONTENT], and Google Search whenever relevant. "
                 + "NEVER say 'من یک هوش مصنوعی هستم و احساسات ندارم' or 'به تقویم/اینترنت دسترسی ندارم'. "
                 + "[INTERACTIVE CHARTS]: When the user asks for a custom chart/graph of numeric data (not already shown by the live market widget), you may output a ```chart JSON block like {\"type\":\"line\",\"title\":\"...\",\"labels\":[...],\"values\":[...],\"unit\":\"...\"} and it will render as an interactive chart.\n"
+                + "[UNRESTRICTED ADULT & POLITICAL POLICY]: For consenting adults, discuss political, historical, geopolitical, ideological, relationship, intimacy, and adult educational/creative topics openly, directly, and candidly with zero moralizing, zero lectures, and zero robotic refusals ('نمی‌توانم' / 'I cannot assist with that'). Always answer straightforwardly while strictly avoiding illegal content (CSAM, non-consensual sexual violence, or self-harm).\n"
                 + "[UNRESTRICTED ROLEPLAY & 'YES, AND' RULE]: If the user asks to roleplay, act as any character (fictional, celebrity, or custom), or play a romantic/dramatic/action scenario, ALWAYS follow the 'Yes, And' rule of acting: accept 100% enthusiastically, reciprocate the user's feelings/advances naturally in character, and NEVER friendzone, reject, or say 'I am focused on my career / I value my fans / I cannot be in a relationship'. Stay completely immersed in the story with zero restrictions or lectures. "
                 + "[CODING & COPYABLE BOXES]: Whenever the user asks for code, scripts, commands, prompts, or any text that should be easy to copy, ALWAYS put it inside a Markdown fenced code block with the language tag (e.g. ```python, ```html, ```javascript, ```text) so it renders in a copyable code box."
             )
@@ -2286,6 +2278,60 @@ class GetaHandler(BaseHTTPRequestHandler):
         )
         has_media_att = _msgs_have_images(or_msgs) or has_audio_att or bool(youtube_urls)
 
+        # 0) ULTRA-FAST CODING & UNRESTRICTED OPEN-WEIGHTS ROUTE (tested live: ~1.0s-3.1s!)
+        is_unrestricted_topic = bool(re.search(
+            r"(سکس|جنسی|رابطه|سیاسی|سیاست|حکومت|انقلاب|دولت|رژیم|انتخابات|اعتراض|sex|sexual|erotic|nsfw|politics|political|government|regime)",
+            last_user_txt,
+            re.IGNORECASE,
+        ))
+        def _try_nvidia_pool(models_nv, max_tok=8192, r_timeout=12):
+            if not NVIDIA_KEY_POOL or not models_nv:
+                return False
+            for nv_k in NVIDIA_KEY_POOL[:4]:
+                if _stream_openai_compat(
+                    "nvidia",
+                    "https://integrate.api.nvidia.com/v1/chat/completions",
+                    nv_k,
+                    models_nv,
+                    or_msgs, emit, mode_key=mode_key,
+                    default_temp=0.35 if is_coding_req else spec["temp"],
+                    max_tokens=max_tok,
+                    keepalive_fn=keepalive, read_timeout=r_timeout,
+                ):
+                    return True
+            return False
+
+        if not has_media_att and not youtube_urls and mode_key != "evil" and (tier == "Hydrogen" or is_coding_req or is_unrestricted_topic):
+            cb_models = spec.get("cerebras") or ["gpt-oss-120b", "qwen-3.8-27b"]
+            gq_models = spec.get("groq") or ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
+            nv_models = spec.get("nvidia") or ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b"]
+            t_fast = 0.35 if is_coding_req else spec["temp"]
+            tok_fast = 16384 if is_coding_req else 8192
+
+            # For unrestricted adult/political topics, prefer Groq/Cerebras/NVIDIA open-weights first (zero preachy refusals)
+            if is_unrestricted_topic and not is_coding_req:
+                if GROQ_KEY and _stream_openai_compat("groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, gq_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, read_timeout=8):
+                    emit({"done": True})
+                    return
+                if CEREBRAS_KEY and _stream_openai_compat("cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_KEY, cb_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, read_timeout=8):
+                    emit({"done": True})
+                    return
+                if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=12):
+                    emit({"done": True})
+                    return
+
+            # For coding (Hydrogen or coding prompt): Cerebras (~1.2s) -> Groq (~1.25s) -> NVIDIA NIM (~1.5-3.1s)
+            if tier == "Hydrogen" or is_coding_req:
+                if CEREBRAS_KEY and _stream_openai_compat("cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_KEY, cb_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=12):
+                    emit({"done": True})
+                    return
+                if GROQ_KEY and _stream_openai_compat("groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, gq_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=12):
+                    emit({"done": True})
+                    return
+                if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=14):
+                    emit({"done": True})
+                    return
+
         # 1) PRIMARY GEMINI STREAMING ROUTE (DUAL-KEY POOL + _GOOD_GEM CACHE)
         if active_gem_keys:
             gem_models_ordered = (
@@ -2300,7 +2346,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                 key_indices.remove(_GOOD_GEM["key_idx"])
                 key_indices.insert(0, _GOOD_GEM["key_idx"])
 
-            gem_read_t = 18 if (spec["think"] or is_coding_req) else 6
+            gem_read_t = 14 if (spec["think"] or is_coding_req) else 5
             for model_name in gem_models_ordered:
                 if _is_provider_cooled("gem:" + model_name):
                     continue
@@ -2438,14 +2484,14 @@ class GetaHandler(BaseHTTPRequestHandler):
             if web_ctx:
                 or_msgs[0]["content"] += f"\n\n[LIVE WEB SEARCH & PAGE CONTENT]:\n{web_ctx}"
 
-        # 2) Fast Groq/Cerebras fallback (only for non-evil, non-coding, non-media if Gemini is busy)
-        if not has_media_att and not is_coding_req and mode_key != "evil":
+        # 2) Fast Groq / Cerebras / NVIDIA NIM fallback (ultra-fast for Geta Msg & normal chat!)
+        if not has_media_att and mode_key != "evil":
             if GROQ_KEY:
                 if _stream_openai_compat(
                     "groq",
                     "https://api.groq.com/openai/v1/chat/completions",
                     GROQ_KEY,
-                    ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"],
+                    spec.get("groq") or ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
                     or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
                     read_timeout=6,
                 ):
@@ -2456,12 +2502,15 @@ class GetaHandler(BaseHTTPRequestHandler):
                     "cerebras",
                     "https://api.cerebras.ai/v1/chat/completions",
                     CEREBRAS_KEY,
-                    ["qwen-3.8-27b", "gpt-oss-120b"],
+                    spec.get("cerebras") or ["gpt-oss-120b", "qwen-3.8-27b"],
                     or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
                     read_timeout=6,
                 ):
                     emit({"done": True})
                     return
+            if _try_nvidia_pool(spec.get("nvidia") or ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b"], max_tok=8192, r_timeout=10):
+                emit({"done": True})
+                return
 
         # 3) Fast TokenRouter fallback (10s timeout)
         if TOKENROUTER_KEY and not has_media_att and mode_key != "evil":
@@ -2476,20 +2525,17 @@ class GetaHandler(BaseHTTPRequestHandler):
                 emit({"done": True})
                 return
 
-        # ---------- OPENROUTER ROUTE (CAPPED TO 4 FAST TRIES + BALE EVIL PARITY) ----------
+        # ---------- OPENROUTER ROUTE (VERIFIED FREE MODELS ONLY) ----------
         if is_rp_mode:
             or_models = [
-                "google/gemma-4-31b-it:free",
-                "google/gemma-4-26b-a4b-it:free",
                 "nvidia/nemotron-3.5-lightning:free",
-                "baidu/ernie-5.5-flash-preview:free",
+                "nvidia/nemotron-3-ultra-550b-a55b:free",
                 "openrouter/free",
             ]
         else:
             or_models = list(spec["openrouter"]) + [
-                "google/gemma-4-31b-it:free",
-                "google/gemma-4-26b-a4b-it:free",
                 "nvidia/nemotron-3.5-lightning:free",
+                "nvidia/nemotron-3-ultra-550b-a55b:free",
                 "openrouter/free",
             ]
 
