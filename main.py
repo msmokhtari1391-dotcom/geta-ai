@@ -418,6 +418,10 @@ def translate_to_english_reliable(text):
 
 def enhance_image_prompt(raw_prompt, style="normal"):
     """Fast Persian/multilingual -> crisp photorealistic English prompt."""
+    raw_clean = (raw_prompt or "").strip()
+    # Preserve detailed professional English prompts verbatim without diluting them
+    if style != "pixelart" and len(raw_clean) > 100 and not re.search(r"[\u0600-\u06FF]", raw_clean):
+        return raw_clean[:1500]
     cleaned = re.sub(
         r"(?:حاجی|داداش|میگم|لطفاً|لطفا|میشه|برام|واسم|بی\s*زحمت)\s+",
         " ",

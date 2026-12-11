@@ -4496,12 +4496,13 @@ async function sendMessage(overrideText = null, speakReply = false) {
     text = text.replace(/^@Math\s*/i, "").trim() + "\n\n(Solve step-by-step with crystal-clear LaTeX equations.)";
   } else if (
     currentAttachments.length === 0
-    && text.length <= 260
+    && text.length <= 2000
     && !/(چطوری|چجوری|کد|اسکریپت|پایتون|how to|code|script)/i.test(text)
     && (
       /(?:عکس|تصویر|عکسی|تصویری|پوستر|والپیپر|لوگو).*(?:بساز|بکش|تولید کن|درست کن|طراحی کن|بزن)/i.test(text)
       || /(?:بساز|بکش|تولید کن|درست کن|طراحی کن).*(?:عکس|تصویر|والپیپر|لوگو)/i.test(text)
       || /^(?:generate|create|draw|make|paint)\s+(?:an?\s+)?(?:image|picture|photo|illustration|artwork|wallpaper|logo)\b/i.test(text)
+      || /(?:cinematic shot|anamorphic lens|8k resolution|raw photography|volumetric mist|shot on imax|hyper-realistic|close-up.*shot)/i.test(text)
     )
   ) {
     if (overrideText === null) { input.value = ""; input.style.height = "auto"; updateComposerActionOrb(); }
