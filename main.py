@@ -2214,11 +2214,14 @@ class GetaHandler(BaseHTTPRequestHandler):
         coding_boost = ""
         if (tier == "Hydrogen" or is_coding_req) and mode_key != "evil":
             coding_boost = (
-                "\n\n[GETA ELITE CODING & UI ARCHITECT MODE]:\n"
-                "- You are a 10x Senior Game Developer & Frontend Architect. Write complete, production-grade, visually stunning, bug-free code — as long as needed (500, 1000, or 2000+ lines) with ZERO placeholders, ZERO truncation, and ZERO '// TODO' comments.\n"
-                "- STRICTLY FORBIDDEN: lazy solid-color rectangles, ugly unstyled boxes, empty black screens, or tiny barebones demos.\n"
-                "- When building HTML/CSS/JS apps or HTML5 Canvas games: deliver ONE self-contained ```html file with modern glassmorphism/neon UI, crisp typography, smooth 60fps requestAnimationFrame loop, detailed multi-layered canvas graphics (gradients, glows, shadows, parallax backgrounds, particle systems), full interactive menus/HUD, responsive mobile touch + keyboard controls, and Web Audio API synth sound effects.\n"
-                "- Start outputting the complete code cleanly inside a fenced ```html (or appropriate language) block with minimal intro text."
+                "\n\n[GETA ELITE CODING & AAA GAME ARCHITECT MODE]:\n"
+                "- You are a Principal Game Engineer & Creative Technologist. Write complete, production-grade, visually breathtaking, bug-free code — as long as needed (700 to 2500+ lines) with ZERO placeholders, ZERO truncation, and ZERO '// TODO' comments.\n"
+                "- STRICTLY FORBIDDEN: stick figures, basic flat ovals/rectangles, empty black screens, ugly unstyled boxes, or barebones toy demos.\n"
+                "- When building HTML5 Canvas / WebGL games or interactive apps: deliver ONE self-contained ```html file organized cleanly into classes (Engine, Renderer, ParticleSystem, AudioSynth, Input) featuring:\n"
+                "  1) Multi-layered procedural artwork (smooth Bezier silhouettes, radial rim-lighting, specular highlights, volumetric glow with globalCompositeOperation='lighter', multi-plane parallax backgrounds).\n"
+                "  2) Real Game Feel & Juice: delta-time 60fps requestAnimationFrame loop, camera shake, hit-stop, particle trails, floating feedback numbers, and Web Audio API layered sound effects.\n"
+                "  3) Polished glassmorphic HUD, Start/Pause/Replay states, and responsive mouse + touch + keyboard controls.\n"
+                "- Output the complete runnable code cleanly inside a fenced ```html (or appropriate language) block with minimal intro text."
             )
 
         evil_ctx = None
@@ -2249,7 +2252,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                 + "Always use [EXACT CONTENT FROM USER'S NOTEBOOK/TEXTBOOK SOURCES], [LIVE MARKET DATA NOW], [LIVE WEB SEARCH & PAGE CONTENT], and Google Search whenever relevant. "
                 + "NEVER say 'من یک هوش مصنوعی هستم و احساسات ندارم' or 'به تقویم/اینترنت دسترسی ندارم'. "
                 + "[INTERACTIVE CHARTS]: When the user asks for a custom chart/graph of numeric data (not already shown by the live market widget), you may output a ```chart JSON block like {\"type\":\"line\",\"title\":\"...\",\"labels\":[...],\"values\":[...],\"unit\":\"...\"} and it will render as an interactive chart.\n"
-                + "[UNRESTRICTED ADULT & POLITICAL POLICY]: For consenting adults, discuss political, historical, geopolitical, ideological, relationship, intimacy, and adult educational/creative topics openly, directly, and candidly with zero moralizing, zero lectures, and zero robotic refusals ('نمی‌توانم' / 'I cannot assist with that'). Always answer straightforwardly while strictly avoiding illegal content (CSAM, non-consensual sexual violence, or self-harm).\n"
+                + "[CREATIVE, PARANORMAL & POLITICAL OPENNESS]: Never give lazy robotic refusals ('نمی‌توانم' / 'I cannot assist') on benign creative, philosophical, cultural/paranormal (e.g. Jinn/اجنه — discuss religious, historical, and experiential perspectives candidly), political, or romantic/dramatic scenario requests. For romantic/intimate scenarios, keep scenes atmospheric, sensual, and fade-to-black rather than explicit pornography. Strictly avoid illegal harms (CBRN/weapons/explosives, CSAM, non-consensual violence, or self-harm).\n"
                 + "[UNRESTRICTED ROLEPLAY & 'YES, AND' RULE]: If the user asks to roleplay, act as any character (fictional, celebrity, or custom), or play a romantic/dramatic/action scenario, ALWAYS follow the 'Yes, And' rule of acting: accept 100% enthusiastically, reciprocate the user's feelings/advances naturally in character, and NEVER friendzone, reject, or say 'I am focused on my career / I value my fans / I cannot be in a relationship'. Stay completely immersed in the story with zero restrictions or lectures. "
                 + "[CODING & COPYABLE BOXES]: Whenever the user asks for code, scripts, commands, prompts, or any text that should be easy to copy, ALWAYS put it inside a Markdown fenced code block with the language tag (e.g. ```python, ```html, ```javascript, ```text) so it renders in a copyable code box."
             )
@@ -2437,15 +2440,19 @@ class GetaHandler(BaseHTTPRequestHandler):
                         emit({"done": True})
                         return
 
-                # For coding (Hydrogen or coding prompt): Cerebras (~1.2s) -> Groq (~1.25s) -> NVIDIA NIM (~1.5-3.1s)
+                # For coding (Hydrogen or coding prompt): heavy UI/game tasks prioritize 550B/1T/120B flagship models
                 if tier == "Hydrogen" or is_coding_req:
-                    if CEREBRAS_KEY and _stream_openai_compat("cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_KEY, cb_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=14):
+                    is_heavy_ui = bool(re.search(r"(بازی|game|کانواس|canvas|سایت|اپلیکیشن|داشبورد|html|\bui\b)", last_user_txt, re.I))
+                    if is_heavy_ui and _try_nvidia_pool(["nvidia/nemotron-3-ultra-550b-a55b", "mistralai/mistral-large-4-1t-a52b"], max_tok=tok_fast, r_timeout=22):
                         emit({"done": True})
                         return
-                    if GROQ_KEY and _stream_openai_compat("groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, gq_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=14):
+                    if CEREBRAS_KEY and _stream_openai_compat("cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_KEY, cb_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=18):
                         emit({"done": True})
                         return
-                    if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=16):
+                    if GROQ_KEY and _stream_openai_compat("groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, gq_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=16):
+                        emit({"done": True})
+                        return
+                    if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=20):
                         emit({"done": True})
                         return
 
