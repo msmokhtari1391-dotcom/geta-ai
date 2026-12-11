@@ -1,7 +1,7 @@
 ; Geta AI Desktop Suite — Clean Windows Installer (Inno Setup 6)
 
 #define MyAppName "Geta AI"
-#define MyAppVersion "2.0.0"
+#define MyAppVersion "1.3.0"
 #define MyAppPublisher "Geta Suite"
 #define MyAppExeName "Geta.exe"
 

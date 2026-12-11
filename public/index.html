@@ -3909,7 +3909,32 @@ async function generateAIImage(promptText) {
     } catch {
       throw new Error(res.status === 524 ? "Server timeout (524) — NVIDIA image server took too long, try again." : `Server returned invalid response (HTTP ${res.status})`);
     }
-    if (!res.ok || !data.ok) throw new Error(data.error || "Image generation failed");
+    if (!res.ok || !data.ok) {
+      // Zero-key client-side FLUX fallback via Puter.js if server image quotas are busy
+      try {
+        if (!window.puter) {
+          await new Promise((resLoad, rejLoad) => {
+            const sc = document.createElement("script");
+            sc.src = "https://js.puter.com/v2/";
+            sc.onload = resLoad;
+            sc.onerror = rejLoad;
+            document.head.appendChild(sc);
+          });
+        }
+        if (window.puter?.ai?.txt2img) {
+          const imgEl = await window.puter.ai.txt2img(promptText, { model: "flux" });
+          if (imgEl?.src) {
+            const replyText = `Generated via **FLUX HD**\n*${promptText}*`;
+            messagesArr.push({ role: "assistant", text: replyText, imageGenUrl: imgEl.src });
+            finalizeAssistantMessage(placeholder, replyText, imgEl.src);
+            saveSessions();
+            scrollToBottom();
+            return;
+          }
+        }
+      } catch (_) {}
+      throw new Error(data.error || "Image generation failed");
+    }
     const replyText = `Generated via **${data.engine}**\n*${data.prompt}*`;
     messagesArr.push({ role: "assistant", text: replyText, imageGenUrl: data.url });
     finalizeAssistantMessage(placeholder, replyText, data.url);
@@ -4539,6 +4564,14 @@ async function regenerateLastAssistant(msgIdx) {
   if (STATE.isGenerating) return;
   const msgs = getActiveMessagesArray();
   if (msgIdx < 1 || msgIdx >= msgs.length) return;
+  const prevUserText = (msgs[msgIdx - 1]?.text || "").trim();
+  if (/^Generate image:\s*/i.test(prevUserText)) {
+    const cleanPrompt = prevUserText.replace(/^Generate image:\s*/i, "").trim();
+    msgs.splice(msgIdx - 1);
+    saveSessions();
+    rerenderActiveChat();
+    return generateAIImage(cleanPrompt);
+  }
   msgs.splice(msgIdx);
   saveSessions();
   rerenderActiveChat();

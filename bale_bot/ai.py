@@ -724,8 +724,22 @@ def gemini_raw(model, system, user_text, temp=0.9, max_tokens=2048, tools=None, 
         raise RuntimeError(str(r.status_code) + " " + r.text[:300])
 
 
+def _fast_oai_providers():
+    """Return verified fast OpenAI-compatible fallback (url, key, model) tuples."""
+    out = []
+    if GROQ_KEY:
+        out.append(("https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, "qwen/qwen3.8-27b"))
+    if CEREBRAS_KEY:
+        out.append(("https://api.cerebras.ai/v1/chat/completions", CEREBRAS_KEY, "gpt-oss-120b"))
+    if NVIDIA_KEY:
+        out.append(("https://integrate.api.nvidia.com/v1/chat/completions", NVIDIA_KEY, "nvidia/nemotron-3-ultra-550b-a55b"))
+    if CLOUDFLARE_AI_URL and CLOUDFLARE_AI_TOKEN:
+        out.append((CLOUDFLARE_AI_URL, CLOUDFLARE_AI_TOKEN, "@cf/meta/llama-3.3-70b-instruct-fp8-fast"))
+    return out
+
+
 def llm(system, user_text, temp=0.95, json_mode=False, max_tokens=1500, timeout=60, light=False, think=False):
-    """تولید متن با اولین مدلی که جواب بده (اول جمینای، بعد مدل‌های رایگان OpenRouter).
+    """تولید متن با اولین مدلی که جواب بده (اول جمینای، بعد سرویس‌های سریع رایگان، بعد OpenRouter).
     light=True یعنی اول مدل سبک و سریع (برای واکنش‌های کوتاه و بررسی‌ها)."""
     if not FREE_MODELS or time.time() - LAST_REFRESH > 1800:
         refresh_models()
@@ -734,11 +748,23 @@ def llm(system, user_text, temp=0.95, json_mode=False, max_tokens=1500, timeout=
     if light:
         gm.sort(key=lambda g: 0 if "lite" in g else 1)
     models = (["gemini:" + g for g in gm] if GEMINI_KEY else [])
+    models += [("oai", u, k, m) for (u, k, m) in _fast_oai_providers()]
     models += list(FREE_MODELS[:4]) or list(FALLBACK_MODELS)
-    models = [m for m in models if COOLDOWN.get(m, 0) <= now] or models
-    for model in models[:7]:
+    models = [m for m in models if isinstance(m, tuple) or COOLDOWN.get(m, 0) <= now] or models
+    for model in models[:11]:
         try:
-            if model.startswith("gemini:"):
+            if isinstance(model, tuple) and model[0] == "oai":
+                _, oai_url, oai_key, oai_model = model
+                sys2 = system + ("\nفقط و فقط یه JSON معتبر برگردون." if json_mode else "")
+                msgs = [{"role": "system", "content": sys2}, {"role": "user", "content": user_text}]
+                r = _HTTP.post(
+                    oai_url,
+                    headers={"Authorization": "Bearer " + oai_key},
+                    json={"model": oai_model, "temperature": temp, "max_tokens": min(max_tokens, 8000), "messages": msgs},
+                    timeout=min(timeout, 25),
+                )
+                out = r.json()["choices"][0]["message"]["content"]
+            elif isinstance(model, str) and model.startswith("gemini:"):
                 out, _ = gemini_raw(model[7:], system, user_text, temp, max_tokens,
                                     json_mode=json_mode, timeout=timeout, think=think)
             else:
@@ -760,7 +786,8 @@ def llm(system, user_text, temp=0.95, json_mode=False, max_tokens=1500, timeout=
             return out
         except Exception as e:
             print("llm error with", model, ":", str(e)[:150])
-            _mark_error(model, str(e))
+            if isinstance(model, str):
+                _mark_error(model, str(e))
     return None
 
 

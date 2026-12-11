@@ -171,6 +171,12 @@ if GROQ_KEY.startswith("Gsk_"):
 CEREBRAS_KEY = os.environ.get("CEREBRAS_KEY", "")
 MISTRAL_KEY = os.environ.get("MISTRAL_KEY", "")
 TOKENROUTER_KEY = os.environ.get("TOKENROUTER_KEY", "")
+CLOUDFLARE_ACCOUNT_ID = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+CLOUDFLARE_AI_TOKEN = os.environ.get("CLOUDFLARE_AI_TOKEN", "")
+CLOUDFLARE_AI_URL = (
+    f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions"
+    if (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_TOKEN) else ""
+)
 OR_KEYS = [k for k in (
     os.environ.get("OR_KEY_1", ""),
     os.environ.get("OR_KEY_2", ""),
@@ -212,6 +218,7 @@ MODEL_ROUTING = {
         "cerebras": ["gpt-oss-120b", "qwen-3.8-27b"],
         "groq": ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
         "nvidia": ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b"],
+        "cloudflare": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-3.1-8b-instruct-fast"],
         "gemini": ["gemini-flash-lite-latest", "gemini-3-flash-preview"],
         "openrouter": [
             "nvidia/nemotron-3.5-lightning:free",
@@ -225,6 +232,7 @@ MODEL_ROUTING = {
         "cerebras": ["qwen-3.8-27b", "gpt-oss-120b"],
         "groq": ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
         "nvidia": ["nvidia/nemotron-3.5-lightning-30b-a3b"],
+        "cloudflare": ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct"],
         "gemini": ["gemini-flash-lite-latest"],
         "openrouter": ["nvidia/nemotron-3.5-lightning:free", "openrouter/free"],
         "think": False,
@@ -239,6 +247,7 @@ MODEL_ROUTING = {
             "mistralai/mistral-large-4-1t-a52b",
             "minimaxai/minimax-m3.1-flash",
         ],
+        "cloudflare": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct"],
         "gemini": ["gemini-3-flash-preview", "gemini-flash-lite-latest"],
         "openrouter": [
             "nvidia/nemotron-3-ultra-550b-a55b:free",
@@ -252,6 +261,7 @@ MODEL_ROUTING = {
         "cerebras": ["gpt-oss-120b"],
         "groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
         "nvidia": ["nvidia/nemotron-3-ultra-550b-a55b", "mistralai/mistral-large-4-1t-a52b"],
+        "cloudflare": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct"],
         "gemini": ["gemini-3.1-pro-preview", "gemini-3-flash-preview"],
         "openrouter": ["nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"],
         "think": True,
@@ -261,6 +271,7 @@ MODEL_ROUTING = {
         "cerebras": ["qwen-3.8-27b", "gpt-oss-120b"],
         "groq": ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"],
         "nvidia": ["nvidia/nemotron-3.5-lightning-30b-a3b", "minimaxai/minimax-m3.1-flash"],
+        "cloudflare": ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"],
         "gemini": ["gemini-3-flash-preview", "gemini-flash-lite-latest"],
         "openrouter": ["nvidia/nemotron-3.5-lightning:free", "openrouter/free"],
         "think": False,
@@ -406,11 +417,20 @@ def translate_to_english_reliable(text):
 
 
 def enhance_image_prompt(raw_prompt, style="normal"):
-    """Fast Persian/multilingual -> vivid English prompt (max ~3s so image gen is instant)."""
-    eng = translate_to_english_reliable(raw_prompt)
+    """Fast Persian/multilingual -> crisp photorealistic English prompt."""
+    cleaned = re.sub(
+        r"(?:یه|یک)?\s*(?:عکس|تصویر|عکسی|تصویری)\s*(?:واقعی|خفن|باکیفیت|حرفه‌ای)?\s*(?:از|برای)?\s*",
+        " ",
+        raw_prompt or "",
+        flags=re.I,
+    )
+    cleaned = re.sub(r"\b(?:بساز|بکش|تولید کن|درست کن|طراحی کن|بزن)\b", " ", cleaned, flags=re.I).strip()
+    eng = translate_to_english_reliable(cleaned or raw_prompt)
     if style == "pixelart":
         return f"crisp detailed 32-bit HD pixel art portrait of {eng}, recognizable likeness, clean sharp pixels, retro video game art style, vibrant colors, solid dark background"
-    return f"{eng}, ultra detailed, sharp focus, vibrant colors, cinematic lighting, high quality"
+    if re.search(r"\b(anime|cartoon|manga|illustration|logo|vector|3d render|sketch|painting|watercolor)\b", eng, re.I):
+        return f"{eng}, ultra detailed, sharp focus, masterwork, high quality"
+    return f"photorealistic {eng}, natural realistic lighting, shot on 35mm DSLR lens, rich authentic textures, sharp focus, 8k uhd, high detail"
 
 
 def _extract_youtube_id(url):
@@ -2439,6 +2459,9 @@ class GetaHandler(BaseHTTPRequestHandler):
                     if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=12):
                         emit({"done": True})
                         return
+                    if CLOUDFLARE_AI_URL and _stream_openai_compat("cloudflare", CLOUDFLARE_AI_URL, CLOUDFLARE_AI_TOKEN, spec.get("cloudflare") or ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct"], or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, read_timeout=10):
+                        emit({"done": True})
+                        return
 
                 # For coding (Hydrogen or coding prompt): heavy UI/game tasks prioritize 550B/1T/120B flagship models
                 if tier == "Hydrogen" or is_coding_req:
@@ -2453,6 +2476,9 @@ class GetaHandler(BaseHTTPRequestHandler):
                         emit({"done": True})
                         return
                     if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=20):
+                        emit({"done": True})
+                        return
+                    if CLOUDFLARE_AI_URL and _stream_openai_compat("cloudflare", CLOUDFLARE_AI_URL, CLOUDFLARE_AI_TOKEN, spec.get("cloudflare") or ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct"], or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=12):
                         emit({"done": True})
                         return
 
@@ -2638,6 +2664,16 @@ class GetaHandler(BaseHTTPRequestHandler):
                         emit({"done": True})
                         return
                 if _try_nvidia_pool(spec.get("nvidia") or ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b"], max_tok=8192, r_timeout=10):
+                    emit({"done": True})
+                    return
+                if CLOUDFLARE_AI_URL and _stream_openai_compat(
+                    "cloudflare",
+                    CLOUDFLARE_AI_URL,
+                    CLOUDFLARE_AI_TOKEN,
+                    spec.get("cloudflare") or ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-3.1-8b-instruct-fast"],
+                    or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
+                    read_timeout=10,
+                ):
                     emit({"done": True})
                     return
 
@@ -3191,7 +3227,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                 })
         return self._send_json(503, {"ok": False, "error": "TTS unavailable right now"})
 
-    # ---------- SERVER-SIDE NVIDIA NIM FLUX HD IMAGE GENERATION ----------
+    # ---------- SERVER-SIDE HD PHOTOREALISTIC IMAGE GENERATION (CLOUDFLARE FLUX.2 DEV / PHOENIX / NVIDIA / POLLINATIONS) ----------
     def _handle_image(self, email, u, body):
         try:
             ok, err = check_and_increment_quota(email, "images")
@@ -3203,39 +3239,90 @@ class GetaHandler(BaseHTTPRequestHandler):
                 return self._send_json(400, {"ok": False, "error": "Empty prompt"})
 
             eng = enhance_image_prompt(prompt, style=style)
+            last_err = "Image endpoints busy"
+
+            # 1) Primary: Cloudflare Workers AI (FLUX.2 Dev -> Leonardo Phoenix 1.0 -> FLUX.1 Schnell)
+            if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_TOKEN:
+                cf_base = f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run"
+                cf_hdrs = {"Authorization": "Bearer " + CLOUDFLARE_AI_TOKEN}
+                cf_models = [
+                    (
+                        "@cf/black-forest-labs/flux-2-dev",
+                        "multipart",
+                        {"prompt": (None, eng[:1500]), "steps": (None, "20"), "width": (None, "1024"), "height": (None, "1024")},
+                        "FLUX.2 Dev HD",
+                    ),
+                    (
+                        "@cf/leonardo/phoenix-1.0",
+                        "json",
+                        {"prompt": eng[:1500], "width": 1024, "height": 1024, "num_steps": 25},
+                        "Leonardo Phoenix 1.0 HD",
+                    ),
+                    (
+                        "@cf/black-forest-labs/flux-1-schnell",
+                        "json",
+                        {"prompt": eng[:1500], "steps": 8},
+                        "FLUX.1 Schnell HD",
+                    ),
+                ]
+                for cf_model, cf_mode, cf_payload, eng_label in cf_models:
+                    if _is_provider_cooled("cfimg:" + cf_model):
+                        continue
+                    try:
+                        cf_url = f"{cf_base}/{cf_model}"
+                        if _HTTP is not None:
+                            if cf_mode == "multipart":
+                                r = _HTTP.post(cf_url, headers=cf_hdrs, files=cf_payload, timeout=(8, 45))
+                            else:
+                                r = _HTTP.post(cf_url, headers=cf_hdrs, json=cf_payload, timeout=(8, 40))
+                            if r.status_code != 200:
+                                raise RuntimeError(f"HTTP {r.status_code}: {r.text[:180]}")
+                            ctype = (r.headers.get("Content-Type") or "").lower()
+                            raw = r.content
+                        else:
+                            raise RuntimeError("requests session unavailable")
+
+                        if ctype.startswith("image/") and len(raw) > 20000:
+                            durl = _save_media_bytes(raw, ctype.split(";")[0])
+                            return self._send_json(200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl})
+                        data = json.loads(raw.decode("utf-8", errors="ignore"))
+                        b64_img = ((data.get("result") or {}).get("image")) or data.get("image") or ""
+                        if b64_img:
+                            if "," in b64_img and b64_img.startswith("data:"):
+                                b64_img = b64_img.split(",", 1)[1]
+                            img_bytes = base64.b64decode(b64_img)
+                            if len(img_bytes) > 20000:
+                                out_ctype = "image/jpeg" if img_bytes[:2] == b"\xff\xd8" else "image/png"
+                                durl = _save_media_bytes(img_bytes, out_ctype)
+                                return self._send_json(200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl})
+                    except Exception as cfe:
+                        last_err = f"{eng_label}: {cfe}"
+                        print(f"[Geta] CF Img {eng_label} err:", cfe, flush=True)
+                        if "429" in str(cfe) or "quota" in str(cfe).lower():
+                            _mark_provider_failed("cfimg:" + cf_model, cfe)
+
             nv_img_keys = []
             for k in ([NVIDIA_KEY_FLUX] + NVIDIA_KEY_POOL):
                 if k and k not in nv_img_keys:
                     nv_img_keys.append(k)
 
-            # NOTE: NVIDIA flux.1-schnell and flux-3-image-klein FORBID "seed" (HTTP 422 extra_forbidden)!
+            # NOTE: NVIDIA flux.1-dev and flux.1-schnell reached EOL on 2026-12-06; keep active Klein endpoint as fallback
             nv_endpoints = [
-                (
-                    "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell",
-                    {"prompt": eng, "width": 1024, "height": 1024, "steps": 4},
-                    "NVIDIA FLUX.1 Schnell HD",
-                ),
                 (
                     "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
                     {"prompt": eng, "width": 1024, "height": 1024, "steps": 4},
                     "NVIDIA FLUX 3 Klein HD",
                 ),
-                (
-                    "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev",
-                    {"prompt": eng, "mode": "base", "cfg_scale": 3.5, "width": 1024, "height": 1024, "steps": 20},
-                    "NVIDIA FLUX.1 Dev HD",
-                ),
             ]
 
-            last_err = "NVIDIA image endpoints busy"
             t_start = time.time()
             for ep_url, ep_payload, eng_label in nv_endpoints:
-                if time.time() - t_start > 55:
+                if time.time() - t_start > 30:
                     break
                 if _is_provider_cooled("nvimg:" + ep_url):
                     continue
                 for k_val in nv_img_keys[:3]:
-                    if time.time() - t_start > 55:
+                    if time.time() - t_start > 30:
                         break
                     hdrs = {
                         "Authorization": "Bearer " + k_val,
@@ -3256,12 +3343,15 @@ class GetaHandler(BaseHTTPRequestHandler):
                                 ctype = (resp.headers.get("Content-Type") or "").lower()
                                 raw = resp.read()
 
-                        if ctype.startswith("image/") and len(raw) > 2000:
+                        if ctype.startswith("image/") and len(raw) > 25000:
                             durl = _save_media_bytes(raw, ctype.split(";")[0])
                             return self._send_json(200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl})
                         data = json.loads(raw.decode("utf-8", errors="ignore"))
+                        first_art = (data.get("artifacts") or [{}])[0]
+                        if first_art.get("finishReason") == "CONTENT_FILTERED":
+                            raise RuntimeError("NVIDIA filtered prompt")
                         b64_img = (
-                            ((data.get("artifacts") or [{}])[0].get("base64"))
+                            first_art.get("base64")
                             or data.get("image")
                             or ((data.get("data") or [{}])[0].get("b64_json"))
                             or ""
@@ -3270,9 +3360,10 @@ class GetaHandler(BaseHTTPRequestHandler):
                             if "," in b64_img and b64_img.startswith("data:"):
                                 b64_img = b64_img.split(",", 1)[1]
                             img_bytes = base64.b64decode(b64_img)
-                            out_ctype = "image/jpeg" if img_bytes[:2] == b"\xff\xd8" else "image/png"
-                            durl = _save_media_bytes(img_bytes, out_ctype)
-                            return self._send_json(200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl})
+                            if len(img_bytes) > 25000:
+                                out_ctype = "image/jpeg" if img_bytes[:2] == b"\xff\xd8" else "image/png"
+                                durl = _save_media_bytes(img_bytes, out_ctype)
+                                return self._send_json(200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl})
                     except Exception as e:
                         last_err = str(e)
                         print(f"[Geta] NVIDIA Img {eng_label} err:", last_err, flush=True)
@@ -3287,7 +3378,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             try:
                 q_p = urllib.request.quote(eng[:400])
                 seed_v = random.randint(1, 999999)
-                pol_url = f"https://image.pollinations.ai/prompt/{q_p}?width=1024&height=1024&model=flux&nologo=true&seed={seed_v}"
+                pol_url = f"https://image.pollinations.ai/prompt/{q_p}?width=1024&height=1024&model=flux&enhance=true&nologo=true&seed={seed_v}"
                 preq = urllib.request.Request(pol_url, headers={"User-Agent": "Mozilla/5.0"})
                 with urllib.request.urlopen(preq, timeout=28) as presp:
                     raw_p = presp.read()

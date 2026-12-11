@@ -15,6 +15,21 @@ if os.path.exists(_ENV_FILE):
 BALE_TOKEN = os.environ.get("BALE_TOKEN", "")
 AI_KEY = os.environ.get("AI_KEY", "")          # کلید OpenRouter
 GEMINI_KEY = os.environ.get("GEMINI_KEY", "")  # کلید Google AI Studio
+GROQ_KEY = os.environ.get("GROQ_KEY", "")
+if GROQ_KEY.startswith("Gsk_"):
+    GROQ_KEY = "gsk_" + GROQ_KEY[4:]
+CEREBRAS_KEY = os.environ.get("CEREBRAS_KEY", "")
+NVIDIA_KEY = (
+    os.environ.get("NVIDIA_KEY_NEMOTRON", "")
+    or os.environ.get("NVIDIA_KEY_GLM", "")
+    or os.environ.get("NVIDIA_KEY_EXTRA_1", "")
+)
+CLOUDFLARE_ACCOUNT_ID = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+CLOUDFLARE_AI_TOKEN = os.environ.get("CLOUDFLARE_AI_TOKEN", "")
+CLOUDFLARE_AI_URL = (
+    f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions"
+    if (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_TOKEN) else ""
+)
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 AI_URL = "https://openrouter.ai/api/v1/chat/completions"
