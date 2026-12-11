@@ -419,12 +419,18 @@ def translate_to_english_reliable(text):
 def enhance_image_prompt(raw_prompt, style="normal"):
     """Fast Persian/multilingual -> crisp photorealistic English prompt."""
     cleaned = re.sub(
-        r"(?:یه|یک)?\s*(?:عکس|تصویر|عکسی|تصویری)\s*(?:واقعی|خفن|باکیفیت|حرفه‌ای)?\s*(?:از|برای)?\s*",
+        r"(?:حاجی|داداش|میگم|لطفاً|لطفا|میشه|برام|واسم|بی\s*زحمت)\s+",
         " ",
         raw_prompt or "",
         flags=re.I,
     )
-    cleaned = re.sub(r"\b(?:بساز|بکش|تولید کن|درست کن|طراحی کن|بزن)\b", " ", cleaned, flags=re.I).strip()
+    cleaned = re.sub(
+        r"(?:یه|یک)?\s*(?:عکس|تصویر|عکسی|تصویری)\s*(?:واقعی|خفن|باکیفیت|حرفه‌ای)?\s*(?:از|برای)?\s*",
+        " ",
+        cleaned,
+        flags=re.I,
+    )
+    cleaned = re.sub(r"(?:بساز|بکش|تولید کن|درست کن|طراحی کن|بزن)\s*$", " ", cleaned, flags=re.I).strip()
     eng = translate_to_english_reliable(cleaned or raw_prompt)
     if style == "pixelart":
         return f"crisp detailed 32-bit HD pixel art portrait of {eng}, recognizable likeness, clean sharp pixels, retro video game art style, vibrant colors, solid dark background"
@@ -3373,21 +3379,6 @@ class GetaHandler(BaseHTTPRequestHandler):
                         if "401" in last_err or "403" in last_err:
                             continue
                         break
-
-            # Ultimate zero-key FLUX fallback via Pollinations.ai so image gen never fails
-            try:
-                q_p = urllib.request.quote(eng[:400])
-                seed_v = random.randint(1, 999999)
-                pol_url = f"https://image.pollinations.ai/prompt/{q_p}?width=1024&height=1024&model=flux&enhance=true&nologo=true&seed={seed_v}"
-                preq = urllib.request.Request(pol_url, headers={"User-Agent": "Mozilla/5.0"})
-                with urllib.request.urlopen(preq, timeout=28) as presp:
-                    raw_p = presp.read()
-                    ct_p = (presp.headers.get("Content-Type") or "image/jpeg").split(";")[0]
-                    if raw_p and len(raw_p) > 4000:
-                        durl = _save_media_bytes(raw_p, ct_p)
-                        return self._send_json(200, {"ok": True, "engine": "FLUX Cloud HD", "prompt": eng, "url": durl})
-            except Exception as pe:
-                last_err = f"{last_err} | Pollinations: {pe}"
 
             return self._send_json(502, {"ok": False, "error": f"Image generation failed: {last_err}"})
         except Exception as fatal_e:
