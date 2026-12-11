@@ -81,6 +81,33 @@ _PROVIDER_COOLDOWN = {}
 _PRICE_CACHE = {"ts": 0.0, "val": ""}
 _MARKET_CACHE = {}  # range_key -> {"ts": float, "data": dict}
 _GOOD_GEM = {"model": None, "key_idx": None}
+_CHAT_JOBS = {}
+_CHAT_JOBS_LOCK = threading.Lock()
+CHAT_JOBS_FILE = os.path.join(DATA_DIR, "chat_jobs.json")
+
+
+def _persist_chat_job(job_id, job_rec):
+    try:
+        with _CHAT_JOBS_LOCK:
+            data = _read_json(CHAT_JOBS_FILE, {})
+            # Keep latest 40 finished jobs so file stays tiny
+            if len(data) > 40:
+                oldest = sorted(data.items(), key=lambda kv: kv[1].get("ts", 0))[: len(data) - 35]
+                for ok_k, _ in oldest:
+                    data.pop(ok_k, None)
+            data[job_id] = {
+                "job_id": job_id,
+                "email": job_rec.get("email", ""),
+                "chat_id": job_rec.get("chat_id", ""),
+                "status": job_rec.get("status", "done"),
+                "text": job_rec.get("text", ""),
+                "market_chart": job_rec.get("market_chart"),
+                "error": job_rec.get("error", ""),
+                "ts": job_rec.get("ts", time.time()),
+            }
+            _write_json(CHAT_JOBS_FILE, data)
+    except Exception:
+        pass
 
 
 def _gemini_endpoint_urls(model_name, action="generateContent", sse=False, api_key=None):
@@ -1373,6 +1400,31 @@ class GetaHandler(BaseHTTPRequestHandler):
                 return self._send_json(401, {"ok": False, "error": "Unauthorized"})
             return self._send_json(200, {"ok": True, "books": list_user_books(email)})
 
+        if path == "/api/chat/job":
+            email, u = get_user_by_token(self._token())
+            if not u:
+                return self._send_json(401, {"ok": False, "error": "Unauthorized"})
+            qs = self.path.split("?", 1)[1] if "?" in self.path else ""
+            m_jid = re.search(r"job_id=([a-zA-Z0-9_.-]+)", qs)
+            jid = m_jid.group(1) if m_jid else ""
+            if not jid:
+                return self._send_json(400, {"ok": False, "error": "Missing job_id"})
+            rec = _CHAT_JOBS.get(jid)
+            if rec is None:
+                saved = _read_json(CHAT_JOBS_FILE, {})
+                rec = saved.get(jid)
+            if not rec or rec.get("email") != email:
+                return self._send_json(404, {"ok": False, "error": "Job not found"})
+            return self._send_json(200, {
+                "ok": True,
+                "job_id": jid,
+                "chat_id": rec.get("chat_id", ""),
+                "status": rec.get("status", "running"),
+                "text": rec.get("text", ""),
+                "market_chart": rec.get("market_chart"),
+                "error": rec.get("error", ""),
+            })
+
         if path.startswith("/api/v2/") and _V2_BACKEND is not None:
             email, u = get_user_by_token(self._token())
             if not u:
@@ -1864,6 +1916,31 @@ class GetaHandler(BaseHTTPRequestHandler):
         if path == "/api/pixel_draw":
             return self._handle_ai_pixel_draw(email, u, body)
 
+        if path == "/api/chat/job":
+            email, u = get_user_by_token(self._token())
+            if not u:
+                return self._send_json(401, {"ok": False, "error": "Unauthorized"})
+            qs = self.path.split("?", 1)[1] if "?" in self.path else ""
+            m_jid = re.search(r"job_id=([a-zA-Z0-9_.-]+)", qs)
+            jid = m_jid.group(1) if m_jid else ""
+            if not jid:
+                return self._send_json(400, {"ok": False, "error": "Missing job_id"})
+            rec = _CHAT_JOBS.get(jid)
+            if rec is None:
+                saved = _read_json(CHAT_JOBS_FILE, {})
+                rec = saved.get(jid)
+            if not rec or rec.get("email") != email:
+                return self._send_json(404, {"ok": False, "error": "Job not found"})
+            return self._send_json(200, {
+                "ok": True,
+                "job_id": jid,
+                "chat_id": rec.get("chat_id", ""),
+                "status": rec.get("status", "running"),
+                "text": rec.get("text", ""),
+                "market_chart": rec.get("market_chart"),
+                "error": rec.get("error", ""),
+            })
+
         if path.startswith("/api/v2/") and _V2_BACKEND is not None:
             res = _V2_BACKEND.handle_post(path, body, email, email, u.get("name", "User"), u.get("plan", "free"))
             if res is not None:
@@ -1985,6 +2062,22 @@ class GetaHandler(BaseHTTPRequestHandler):
         spec = MODEL_ROUTING[tier]
         last_user_txt = (messages[-1].get("text") or "") if messages else ""
 
+        job_id = str(body.get("job_id") or f"job_{int(time.time()*1000)}_{os.urandom(3).hex()}")
+        chat_id = str(body.get("chat_id") or "")
+        job_rec = {
+            "job_id": job_id,
+            "email": email,
+            "chat_id": chat_id,
+            "status": "running",
+            "text": "",
+            "market_chart": None,
+            "error": "",
+            "events": [],
+            "cond": threading.Condition(),
+            "ts": time.time(),
+        }
+        _CHAT_JOBS[job_id] = job_rec
+
         # Immediately open SSE stream so TTFB is <20ms and proxies (Cloudflare/KataBump) never stall!
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -1996,18 +2089,26 @@ class GetaHandler(BaseHTTPRequestHandler):
             self.wfile.write(b": connected\n\n")
             self.wfile.flush()
         except Exception:
-            return
+            pass
 
         def emit(obj):
-            self.wfile.write(("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8"))
-            self.wfile.flush()
+            with job_rec["cond"]:
+                job_rec["events"].append(obj)
+                if "delta" in obj:
+                    job_rec["text"] += obj["delta"]
+                if "market_chart" in obj:
+                    job_rec["market_chart"] = obj["market_chart"]
+                if obj.get("done"):
+                    job_rec["status"] = "done"
+                if obj.get("error"):
+                    job_rec["status"] = "error"
+                    job_rec["error"] = obj["error"]
+                job_rec["cond"].notify_all()
+            if obj.get("done") or obj.get("error"):
+                _BG_POOL.submit(_persist_chat_job, job_id, job_rec)
 
         def keepalive():
-            try:
-                self.wfile.write(b": ping\n\n")
-                self.wfile.flush()
-            except Exception:
-                pass
+            pass
 
         is_market_query = bool(re.search(
             r"(دلار|تتر|قیمت|ارز|بیت‌?کوین|اتریوم|طلا|سکه|یورو|درهم|پوند|نمودار|چارت|dollar|usdt|btc|eth|gold|coin|eur|chart|market)",
@@ -2279,8 +2380,8 @@ class GetaHandler(BaseHTTPRequestHandler):
         has_media_att = _msgs_have_images(or_msgs) or has_audio_att or bool(youtube_urls)
 
         # 0) ULTRA-FAST CODING & UNRESTRICTED OPEN-WEIGHTS ROUTE (tested live: ~1.0s-3.1s!)
-        is_unrestricted_topic = bool(re.search(
-            r"(سکس|جنسی|رابطه|سیاسی|سیاست|حکومت|انقلاب|دولت|رژیم|انتخابات|اعتراض|sex|sexual|erotic|nsfw|politics|political|government|regime)",
+        is_unrestricted_topic = is_rp_mode or bool(re.search(
+            r"(سکس|جنسی|رابطه|سیاسی|سیاست|حکومت|انقلاب|دولت|رژیم|انتخابات|اعتراض|عاشق|بوس|بغل|سناریو|sex|sexual|erotic|nsfw|politics|political|government|regime)",
             last_user_txt,
             re.IGNORECASE,
         ))
@@ -2301,97 +2402,140 @@ class GetaHandler(BaseHTTPRequestHandler):
                     return True
             return False
 
-        if not has_media_att and not youtube_urls and mode_key != "evil" and (tier == "Hydrogen" or is_coding_req or is_unrestricted_topic):
-            cb_models = spec.get("cerebras") or ["gpt-oss-120b", "qwen-3.8-27b"]
-            gq_models = spec.get("groq") or ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
-            nv_models = spec.get("nvidia") or ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b"]
-            t_fast = 0.35 if is_coding_req else spec["temp"]
-            tok_fast = 16384 if is_coding_req else 8192
+        def _run_chat_generation_bg():
+            try:
+                _run_chat_generation_inner()
+            except Exception as _bg_e:
+                print(f"[Geta] bg job {job_id} err:", _bg_e, flush=True)
+                if job_rec["status"] == "running":
+                    emit({"error": str(_bg_e)})
+            finally:
+                if job_rec["status"] == "running":
+                    if job_rec["text"]:
+                        emit({"done": True})
+                    else:
+                        emit({"error": "All AI providers are currently busy. Please try again."})
 
-            # For unrestricted adult/political topics, prefer Groq/Cerebras/NVIDIA open-weights first (zero preachy refusals)
-            if is_unrestricted_topic and not is_coding_req:
-                if GROQ_KEY and _stream_openai_compat("groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, gq_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, read_timeout=8):
-                    emit({"done": True})
-                    return
-                if CEREBRAS_KEY and _stream_openai_compat("cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_KEY, cb_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, read_timeout=8):
-                    emit({"done": True})
-                    return
-                if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=12):
-                    emit({"done": True})
-                    return
+        def _run_chat_generation_inner():
+            nonlocal evil_backup
+            if not has_media_att and not youtube_urls and mode_key != "evil" and (tier == "Hydrogen" or is_coding_req or is_unrestricted_topic):
+                cb_models = spec.get("cerebras") or ["gpt-oss-120b", "qwen-3.8-27b"]
+                gq_models = spec.get("groq") or ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
+                nv_models = spec.get("nvidia") or ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b"]
+                t_fast = 0.35 if is_coding_req else spec["temp"]
+                tok_fast = 32768 if (is_coding_req or tier == "Hydrogen") else 8192
 
-            # For coding (Hydrogen or coding prompt): Cerebras (~1.2s) -> Groq (~1.25s) -> NVIDIA NIM (~1.5-3.1s)
-            if tier == "Hydrogen" or is_coding_req:
-                if CEREBRAS_KEY and _stream_openai_compat("cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_KEY, cb_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=12):
-                    emit({"done": True})
-                    return
-                if GROQ_KEY and _stream_openai_compat("groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, gq_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=12):
-                    emit({"done": True})
-                    return
-                if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=14):
-                    emit({"done": True})
-                    return
+                # For unrestricted adult/political/scenario topics, prefer Groq/Cerebras/NVIDIA open-weights first (zero preachy refusals)
+                if is_unrestricted_topic and not is_coding_req:
+                    if GROQ_KEY and _stream_openai_compat("groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, gq_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, read_timeout=8):
+                        emit({"done": True})
+                        return
+                    if CEREBRAS_KEY and _stream_openai_compat("cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_KEY, cb_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, read_timeout=8):
+                        emit({"done": True})
+                        return
+                    if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=12):
+                        emit({"done": True})
+                        return
 
-        # 1) PRIMARY GEMINI STREAMING ROUTE (DUAL-KEY POOL + _GOOD_GEM CACHE)
-        if active_gem_keys:
-            gem_models_ordered = (
-                list(_BA.GEMINI_MODELS) if (mode_key == "evil" and _BA) else list(spec["gemini"])
-            )
-            if _GOOD_GEM["model"] in gem_models_ordered and tier == "Auto":
-                gem_models_ordered.remove(_GOOD_GEM["model"])
-                gem_models_ordered.insert(0, _GOOD_GEM["model"])
+                # For coding (Hydrogen or coding prompt): Cerebras (~1.2s) -> Groq (~1.25s) -> NVIDIA NIM (~1.5-3.1s)
+                if tier == "Hydrogen" or is_coding_req:
+                    if CEREBRAS_KEY and _stream_openai_compat("cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_KEY, cb_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=14):
+                        emit({"done": True})
+                        return
+                    if GROQ_KEY and _stream_openai_compat("groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, gq_models, or_msgs, emit, mode_key=mode_key, default_temp=t_fast, max_tokens=tok_fast, keepalive_fn=keepalive, read_timeout=14):
+                        emit({"done": True})
+                        return
+                    if _try_nvidia_pool(nv_models, max_tok=tok_fast, r_timeout=16):
+                        emit({"done": True})
+                        return
 
-            key_indices = list(range(len(active_gem_keys)))
-            if _GOOD_GEM["key_idx"] in key_indices:
-                key_indices.remove(_GOOD_GEM["key_idx"])
-                key_indices.insert(0, _GOOD_GEM["key_idx"])
+            _run_chat_generation_rest()
 
-            gem_read_t = 14 if (spec["think"] or is_coding_req) else 5
-            for model_name in gem_models_ordered:
-                if _is_provider_cooled("gem:" + model_name):
-                    continue
-                gem_failed_all = True
-                for g_idx in key_indices:
-                    g_key = active_gem_keys[g_idx]
-                    if _is_provider_cooled(f"gem_quota:{g_idx}") or _is_provider_cooled(f"gemkey:{g_idx}:{model_name}"):
+        def _run_chat_generation_rest():
+            nonlocal evil_backup, web_ctx
+
+            # 1) PRIMARY GEMINI STREAMING ROUTE (DUAL-KEY POOL + _GOOD_GEM CACHE)
+            if active_gem_keys:
+                gem_models_ordered = (
+                    list(_BA.GEMINI_MODELS) if (mode_key == "evil" and _BA) else list(spec["gemini"])
+                )
+                if _GOOD_GEM["model"] in gem_models_ordered and tier == "Auto":
+                    gem_models_ordered.remove(_GOOD_GEM["model"])
+                    gem_models_ordered.insert(0, _GOOD_GEM["model"])
+
+                key_indices = list(range(len(active_gem_keys)))
+                if _GOOD_GEM["key_idx"] in key_indices:
+                    key_indices.remove(_GOOD_GEM["key_idx"])
+                    key_indices.insert(0, _GOOD_GEM["key_idx"])
+
+                gem_read_t = 14 if (spec["think"] or is_coding_req) else 5
+                for model_name in gem_models_ordered:
+                    if _is_provider_cooled("gem:" + model_name):
                         continue
-                    for gem_url in _gemini_endpoint_urls(model_name, "streamGenerateContent", sse=True, api_key=g_key):
-                        pending_evil = []
-                        out_emit = (lambda d: pending_evil.append(d)) if mode_key == "evil" else emit
-                        got_piece = False
-                        try:
-                            is_pro = "pro" in model_name.lower()
-                            gen_cfg = {
-                                "temperature": 0.85 if mode_key == "evil" else (0.45 if is_coding_req else spec["temp"]),
-                                "maxOutputTokens": 32768 if (is_coding_req or tier in ("Hydrogen", "Argon")) else (1600 if (evil_ctx and evil_ctx.get("helper")) else (700 if mode_key == "evil" else 16384)),
-                            }
-                            if "2.5" in model_name or is_pro or spec["think"]:
-                                tb = 512 if (spec["think"] and mode_key != "evil") else (256 if is_pro else 0)
-                                gen_cfg["thinkingConfig"] = {"thinkingBudget": tb}
-                            req_obj = {
-                                "systemInstruction": {"parts": [{"text": sys_inst}]},
-                                "contents": gem_contents,
-                                "generationConfig": gen_cfg,
-                                "safetySettings": [
-                                    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-                                    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-                                    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-                                    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
-                                ],
-                            }
-                            if (needs_live_search or is_textbook_query) and not youtube_urls and mode_key != "evil":
-                                req_obj["tools"] = [{"google_search": {}}]
+                    gem_failed_all = True
+                    for g_idx in key_indices:
+                        g_key = active_gem_keys[g_idx]
+                        if _is_provider_cooled(f"gem_quota:{g_idx}") or _is_provider_cooled(f"gemkey:{g_idx}:{model_name}"):
+                            continue
+                        for gem_url in _gemini_endpoint_urls(model_name, "streamGenerateContent", sse=True, api_key=g_key):
+                            pending_evil = []
+                            out_emit = (lambda d: pending_evil.append(d)) if mode_key == "evil" else emit
+                            got_piece = False
+                            try:
+                                is_pro = "pro" in model_name.lower()
+                                gen_cfg = {
+                                    "temperature": 0.85 if mode_key == "evil" else (0.45 if is_coding_req else spec["temp"]),
+                                    "maxOutputTokens": 32768 if (is_coding_req or tier in ("Hydrogen", "Argon")) else (1600 if (evil_ctx and evil_ctx.get("helper")) else (700 if mode_key == "evil" else 16384)),
+                                }
+                                if "2.5" in model_name or is_pro or spec["think"]:
+                                    tb = 512 if (spec["think"] and mode_key != "evil") else (256 if is_pro else 0)
+                                    gen_cfg["thinkingConfig"] = {"thinkingBudget": tb}
+                                req_obj = {
+                                    "systemInstruction": {"parts": [{"text": sys_inst}]},
+                                    "contents": gem_contents,
+                                    "generationConfig": gen_cfg,
+                                    "safetySettings": [
+                                        {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+                                        {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+                                        {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
+                                        {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
+                                    ],
+                                }
+                                if (needs_live_search or is_textbook_query) and not youtube_urls and mode_key != "evil":
+                                    req_obj["tools"] = [{"google_search": {}}]
 
-                            hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
-                            if _HTTP is not None:
-                                with _HTTP.post(gem_url, headers=hdrs, json=req_obj, stream=True, timeout=(3.5, gem_read_t)) as resp:
-                                    if resp.status_code == 400 and "thinkingConfig" in req_obj["generationConfig"]:
-                                        req_obj["generationConfig"].pop("thinkingConfig", None)
-                                        with _HTTP.post(gem_url, headers=hdrs, json=req_obj, stream=True, timeout=(3.5, gem_read_t)) as resp2:
-                                            if resp2.status_code != 200:
-                                                raise RuntimeError(f"HTTP {resp2.status_code}: {resp2.text[:160]}")
+                                hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
+                                if _HTTP is not None:
+                                    with _HTTP.post(gem_url, headers=hdrs, json=req_obj, stream=True, timeout=(3.5, gem_read_t)) as resp:
+                                        if resp.status_code == 400 and "thinkingConfig" in req_obj["generationConfig"]:
+                                            req_obj["generationConfig"].pop("thinkingConfig", None)
+                                            with _HTTP.post(gem_url, headers=hdrs, json=req_obj, stream=True, timeout=(3.5, gem_read_t)) as resp2:
+                                                if resp2.status_code != 200:
+                                                    raise RuntimeError(f"HTTP {resp2.status_code}: {resp2.text[:160]}")
+                                                gem_failed_all = False
+                                                for raw_line in resp2.iter_lines(chunk_size=1, decode_unicode=False):
+                                                    if not raw_line:
+                                                        continue
+                                                    line = raw_line.decode("utf-8", errors="ignore").strip()
+                                                    if not line.startswith("data:"):
+                                                        continue
+                                                    jstr = line[5:].strip()
+                                                    if not jstr or jstr == "[DONE]":
+                                                        continue
+                                                    try:
+                                                        chunk = json.loads(jstr)
+                                                        parts = chunk.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                                                        piece = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                                                        if piece:
+                                                            got_piece = True
+                                                            out_emit({"delta": piece})
+                                                    except Exception:
+                                                        pass
+                                        else:
+                                            if resp.status_code != 200:
+                                                raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:160]}")
                                             gem_failed_all = False
-                                            for raw_line in resp2.iter_lines(chunk_size=1, decode_unicode=False):
+                                            for raw_line in resp.iter_lines(chunk_size=1, decode_unicode=False):
                                                 if not raw_line:
                                                     continue
                                                 line = raw_line.decode("utf-8", errors="ignore").strip()
@@ -2409,13 +2553,16 @@ class GetaHandler(BaseHTTPRequestHandler):
                                                         out_emit({"delta": piece})
                                                 except Exception:
                                                     pass
-                                    else:
-                                        if resp.status_code != 200:
-                                            raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:160]}")
+                                else:
+                                    req = urllib.request.Request(
+                                        gem_url,
+                                        data=json.dumps(req_obj).encode("utf-8"),
+                                        headers=hdrs,
+                                        method="POST",
+                                    )
+                                    with urllib.request.urlopen(req, timeout=gem_read_t) as resp:
                                         gem_failed_all = False
-                                        for raw_line in resp.iter_lines(chunk_size=1, decode_unicode=False):
-                                            if not raw_line:
-                                                continue
+                                        for raw_line in resp:
                                             line = raw_line.decode("utf-8", errors="ignore").strip()
                                             if not line.startswith("data:"):
                                                 continue
@@ -2431,228 +2578,236 @@ class GetaHandler(BaseHTTPRequestHandler):
                                                     out_emit({"delta": piece})
                                             except Exception:
                                                 pass
-                            else:
-                                req = urllib.request.Request(
-                                    gem_url,
-                                    data=json.dumps(req_obj).encode("utf-8"),
-                                    headers=hdrs,
-                                    method="POST",
-                                )
-                                with urllib.request.urlopen(req, timeout=gem_read_t) as resp:
-                                    gem_failed_all = False
-                                    for raw_line in resp:
-                                        line = raw_line.decode("utf-8", errors="ignore").strip()
-                                        if not line.startswith("data:"):
-                                            continue
-                                        jstr = line[5:].strip()
-                                        if not jstr or jstr == "[DONE]":
-                                            continue
-                                        try:
-                                            chunk = json.loads(jstr)
-                                            parts = chunk.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                                            piece = "".join(p.get("text", "") for p in parts if not p.get("thought"))
-                                            if piece:
-                                                got_piece = True
-                                                out_emit({"delta": piece})
-                                        except Exception:
-                                            pass
 
-                            if got_piece:
-                                if mode_key == "evil":
-                                    full_ev = "".join(x.get("delta", "") for x in pending_evil).strip()
-                                    if not _validate_and_emit_evil(full_ev, f"gemini/{model_name}"):
-                                        break  # try next Gemini model instead of same model on key 2!
-                                _GOOD_GEM["model"] = model_name
-                                _GOOD_GEM["key_idx"] = g_idx
-                                emit({"done": True})
-                                return
-                        except Exception as e:
-                            print(f"[Geta] Gemini {model_name} (key#{g_idx+1}) err:", e, flush=True)
-                            _mark_provider_failed(f"gemkey:{g_idx}:{model_name}", e)
-                            es_low = str(e).lower()
-                            if "429" in es_low or "quota" in es_low or "resource_exhausted" in es_low:
-                                _PROVIDER_COOLDOWN[f"gem_quota:{g_idx}"] = time.time() + 25.0
-                            if _GOOD_GEM["model"] == model_name and _GOOD_GEM["key_idx"] == g_idx:
-                                _GOOD_GEM["model"] = None
-                if gem_failed_all:
-                    _mark_provider_cooled_msg = "failed"
-                    _mark_provider_failed("gem:" + model_name, _mark_provider_cooled_msg)
+                                if got_piece:
+                                    if mode_key == "evil":
+                                        full_ev = "".join(x.get("delta", "") for x in pending_evil).strip()
+                                        if not _validate_and_emit_evil(full_ev, f"gemini/{model_name}"):
+                                            break  # try next Gemini model instead of same model on key 2!
+                                    _GOOD_GEM["model"] = model_name
+                                    _GOOD_GEM["key_idx"] = g_idx
+                                    emit({"done": True})
+                                    return
+                            except Exception as e:
+                                print(f"[Geta] Gemini {model_name} (key#{g_idx+1}) err:", e, flush=True)
+                                _mark_provider_failed(f"gemkey:{g_idx}:{model_name}", e)
+                                es_low = str(e).lower()
+                                if "429" in es_low or "quota" in es_low or "resource_exhausted" in es_low:
+                                    _PROVIDER_COOLDOWN[f"gem_quota:{g_idx}"] = time.time() + 25.0
+                                if _GOOD_GEM["model"] == model_name and _GOOD_GEM["key_idx"] == g_idx:
+                                    _GOOD_GEM["model"] = None
+                    if gem_failed_all:
+                        _mark_provider_cooled_msg = "failed"
+                        _mark_provider_failed("gem:" + model_name, _mark_provider_cooled_msg)
 
-        # Lazily fetch web context only if Gemini didn't handle it and search is needed
-        if needs_live_search and not web_ctx and not live_price_ctx and not book_ctx:
-            web_ctx = web_search_ddg(last_user_txt, max_results=4, deep_fetch=is_textbook_query)
-            if web_ctx:
-                or_msgs[0]["content"] += f"\n\n[LIVE WEB SEARCH & PAGE CONTENT]:\n{web_ctx}"
+            # Lazily fetch web context only if Gemini didn't handle it and search is needed
+            if needs_live_search and not web_ctx and not live_price_ctx and not book_ctx:
+                web_ctx = web_search_ddg(last_user_txt, max_results=4, deep_fetch=is_textbook_query)
+                if web_ctx:
+                    or_msgs[0]["content"] += f"\n\n[LIVE WEB SEARCH & PAGE CONTENT]:\n{web_ctx}"
 
-        # 2) Fast Groq / Cerebras / NVIDIA NIM fallback (ultra-fast for Geta Msg & normal chat!)
-        if not has_media_att and mode_key != "evil":
-            if GROQ_KEY:
-                if _stream_openai_compat(
-                    "groq",
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    GROQ_KEY,
-                    spec.get("groq") or ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
-                    or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
-                    read_timeout=6,
-                ):
-                    emit({"done": True})
-                    return
-            if CEREBRAS_KEY:
-                if _stream_openai_compat(
-                    "cerebras",
-                    "https://api.cerebras.ai/v1/chat/completions",
-                    CEREBRAS_KEY,
-                    spec.get("cerebras") or ["gpt-oss-120b", "qwen-3.8-27b"],
-                    or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
-                    read_timeout=6,
-                ):
-                    emit({"done": True})
-                    return
-            if _try_nvidia_pool(spec.get("nvidia") or ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b"], max_tok=8192, r_timeout=10):
-                emit({"done": True})
-                return
-
-        # 3) Fast TokenRouter fallback (10s timeout)
-        if TOKENROUTER_KEY and not has_media_att and mode_key != "evil":
-            if _stream_openai_compat(
-                "tokenrouter",
-                "https://api.tokenrouter.com/v1/chat/completions",
-                TOKENROUTER_KEY,
-                ["google/gemini-4-neon", "qwen/qwen3.8-flash", "deepseek/deepseek-v3.2"],
-                or_msgs, emit, mode_key=mode_key, default_temp=0.45 if is_coding_req else spec["temp"], max_tokens=16384,
-                keepalive_fn=keepalive, read_timeout=10,
-            ):
-                emit({"done": True})
-                return
-
-        # ---------- OPENROUTER ROUTE (VERIFIED FREE MODELS ONLY) ----------
-        if is_rp_mode:
-            or_models = [
-                "nvidia/nemotron-3.5-lightning:free",
-                "nvidia/nemotron-3-ultra-550b-a55b:free",
-                "openrouter/free",
-            ]
-        else:
-            or_models = list(spec["openrouter"]) + [
-                "nvidia/nemotron-3.5-lightning:free",
-                "nvidia/nemotron-3-ultra-550b-a55b:free",
-                "openrouter/free",
-            ]
-
-        seen_or = set()
-        dedup_or = [m for m in or_models if not (m in seen_or or seen_or.add(m))]
-
-        if all(_is_provider_cooled(f"or:0:{m}") for m in dedup_or):
-            for k in list(_PROVIDER_COOLDOWN.keys()):
-                if k.startswith("or:"):
-                    _PROVIDER_COOLDOWN.pop(k, None)
-
-        or_attempts = 0
-        for k_idx, key in enumerate(OR_KEYS):
-            if or_attempts >= 4:
-                break
-            if not key or _is_provider_cooled(f"orkey:{k_idx}"):
-                continue
-            for mid in dedup_or:
-                if or_attempts >= 4:
-                    break
-                ck = f"or:{k_idx}:{mid}"
-                if _is_provider_cooled(ck):
-                    continue
-                or_attempts += 1
-                pending_out = []
-                _out = (lambda d: pending_out.append(d)) if mode_key == "evil" else emit
-                got_or = False
-                try:
-                    or_temp = 0.85 if mode_key == "evil" else spec["temp"]
-                    or_body = {
-                        "model": mid,
-                        "messages": or_msgs,
-                        "temperature": or_temp,
-                        "max_tokens": 1600 if (evil_ctx and evil_ctx.get("helper")) else (700 if mode_key == "evil" else 8192),
-                        "stream": True,
-                    }
-                    or_hdrs = {
-                        "Authorization": "Bearer " + key,
-                        "Content-Type": "application/json",
-                        "HTTP-Referer": "https://geta.ai",
-                        "X-Title": "Geta Ultra Cloud",
-                    }
-                    if _HTTP is not None:
-                        with _HTTP.post(
-                            "https://openrouter.ai/api/v1/chat/completions",
-                            headers=or_hdrs,
-                            json=or_body,
-                            stream=True,
-                            timeout=(3.5, 11),
-                        ) as resp:
-                            if resp.status_code != 200:
-                                raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:160]}")
-                            for raw_line in resp.iter_lines(chunk_size=1, decode_unicode=False):
-                                if not raw_line:
-                                    continue
-                                line = raw_line.decode("utf-8", errors="ignore").strip()
-                                if not line.startswith("data:"):
-                                    continue
-                                jstr = line[5:].strip()
-                                if not jstr or jstr == "[DONE]":
-                                    continue
-                                try:
-                                    chunk = json.loads(jstr)
-                                    piece = chunk.get("choices", [{}])[0].get("delta", {}).get("content") or ""
-                                    if piece:
-                                        got_or = True
-                                        _out({"delta": piece})
-                                except Exception:
-                                    pass
-                    else:
-                        req = urllib.request.Request(
-                            "https://openrouter.ai/api/v1/chat/completions",
-                            data=json.dumps(or_body).encode("utf-8"),
-                            headers=or_hdrs,
-                            method="POST",
-                        )
-                        with urllib.request.urlopen(req, timeout=18) as resp:
-                            for raw_line in resp:
-                                line = raw_line.decode("utf-8", errors="ignore").strip()
-                                if not line.startswith("data:"):
-                                    continue
-                                jstr = line[5:].strip()
-                                if not jstr or jstr == "[DONE]":
-                                    continue
-                                try:
-                                    chunk = json.loads(jstr)
-                                    piece = chunk.get("choices", [{}])[0].get("delta", {}).get("content") or ""
-                                    if piece:
-                                        got_or = True
-                                        _out({"delta": piece})
-                                except Exception:
-                                    pass
-                    if got_or:
-                        if mode_key == "evil":
-                            _txt = "".join(x.get("delta", "") for x in pending_out)
-                            pending_out.clear()
-                            if not _validate_and_emit_evil(_txt, f"or/{mid}"):
-                                continue
+            # 2) Fast Groq / Cerebras / NVIDIA NIM fallback (ultra-fast for Geta Msg & normal chat!)
+            if not has_media_att and mode_key != "evil":
+                if GROQ_KEY:
+                    if _stream_openai_compat(
+                        "groq",
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        GROQ_KEY,
+                        spec.get("groq") or ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+                        or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
+                        read_timeout=6,
+                    ):
                         emit({"done": True})
                         return
-                except Exception as e:
-                    pending_out.clear()
-                    if "401" in str(e):
-                        _mark_provider_failed(f"orkey:{k_idx}", e)
+                if CEREBRAS_KEY:
+                    if _stream_openai_compat(
+                        "cerebras",
+                        "https://api.cerebras.ai/v1/chat/completions",
+                        CEREBRAS_KEY,
+                        spec.get("cerebras") or ["gpt-oss-120b", "qwen-3.8-27b"],
+                        or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
+                        read_timeout=6,
+                    ):
+                        emit({"done": True})
+                        return
+                if _try_nvidia_pool(spec.get("nvidia") or ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b"], max_tok=8192, r_timeout=10):
+                    emit({"done": True})
+                    return
+
+            # 3) Fast TokenRouter fallback (10s timeout)
+            if TOKENROUTER_KEY and not has_media_att and mode_key != "evil":
+                if _stream_openai_compat(
+                    "tokenrouter",
+                    "https://api.tokenrouter.com/v1/chat/completions",
+                    TOKENROUTER_KEY,
+                    ["google/gemini-4-neon", "qwen/qwen3.8-flash", "deepseek/deepseek-v3.2"],
+                    or_msgs, emit, mode_key=mode_key, default_temp=0.45 if is_coding_req else spec["temp"], max_tokens=16384,
+                    keepalive_fn=keepalive, read_timeout=10,
+                ):
+                    emit({"done": True})
+                    return
+
+            # ---------- OPENROUTER ROUTE (VERIFIED FREE MODELS ONLY) ----------
+            if is_rp_mode:
+                or_models = [
+                    "nvidia/nemotron-3.5-lightning:free",
+                    "nvidia/nemotron-3-ultra-550b-a55b:free",
+                    "openrouter/free",
+                ]
+            else:
+                or_models = list(spec["openrouter"]) + [
+                    "nvidia/nemotron-3.5-lightning:free",
+                    "nvidia/nemotron-3-ultra-550b-a55b:free",
+                    "openrouter/free",
+                ]
+
+            seen_or = set()
+            dedup_or = [m for m in or_models if not (m in seen_or or seen_or.add(m))]
+
+            if all(_is_provider_cooled(f"or:0:{m}") for m in dedup_or):
+                for k in list(_PROVIDER_COOLDOWN.keys()):
+                    if k.startswith("or:"):
+                        _PROVIDER_COOLDOWN.pop(k, None)
+
+            or_attempts = 0
+            for k_idx, key in enumerate(OR_KEYS):
+                if or_attempts >= 4:
+                    break
+                if not key or _is_provider_cooled(f"orkey:{k_idx}"):
+                    continue
+                for mid in dedup_or:
+                    if or_attempts >= 4:
                         break
-                    _mark_provider_failed(ck, e)
-                    print(f"[Geta] OR {mid} err:", e, flush=True)
+                    ck = f"or:{k_idx}:{mid}"
+                    if _is_provider_cooled(ck):
+                        continue
+                    or_attempts += 1
+                    pending_out = []
+                    _out = (lambda d: pending_out.append(d)) if mode_key == "evil" else emit
+                    got_or = False
+                    try:
+                        or_temp = 0.85 if mode_key == "evil" else spec["temp"]
+                        or_body = {
+                            "model": mid,
+                            "messages": or_msgs,
+                            "temperature": or_temp,
+                            "max_tokens": 1600 if (evil_ctx and evil_ctx.get("helper")) else (700 if mode_key == "evil" else 8192),
+                            "stream": True,
+                        }
+                        or_hdrs = {
+                            "Authorization": "Bearer " + key,
+                            "Content-Type": "application/json",
+                            "HTTP-Referer": "https://geta.ai",
+                            "X-Title": "Geta Ultra Cloud",
+                        }
+                        if _HTTP is not None:
+                            with _HTTP.post(
+                                "https://openrouter.ai/api/v1/chat/completions",
+                                headers=or_hdrs,
+                                json=or_body,
+                                stream=True,
+                                timeout=(3.5, 11),
+                            ) as resp:
+                                if resp.status_code != 200:
+                                    raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:160]}")
+                                for raw_line in resp.iter_lines(chunk_size=1, decode_unicode=False):
+                                    if not raw_line:
+                                        continue
+                                    line = raw_line.decode("utf-8", errors="ignore").strip()
+                                    if not line.startswith("data:"):
+                                        continue
+                                    jstr = line[5:].strip()
+                                    if not jstr or jstr == "[DONE]":
+                                        continue
+                                    try:
+                                        chunk = json.loads(jstr)
+                                        piece = chunk.get("choices", [{}])[0].get("delta", {}).get("content") or ""
+                                        if piece:
+                                            got_or = True
+                                            _out({"delta": piece})
+                                    except Exception:
+                                        pass
+                        else:
+                            req = urllib.request.Request(
+                                "https://openrouter.ai/api/v1/chat/completions",
+                                data=json.dumps(or_body).encode("utf-8"),
+                                headers=or_hdrs,
+                                method="POST",
+                            )
+                            with urllib.request.urlopen(req, timeout=18) as resp:
+                                for raw_line in resp:
+                                    line = raw_line.decode("utf-8", errors="ignore").strip()
+                                    if not line.startswith("data:"):
+                                        continue
+                                    jstr = line[5:].strip()
+                                    if not jstr or jstr == "[DONE]":
+                                        continue
+                                    try:
+                                        chunk = json.loads(jstr)
+                                        piece = chunk.get("choices", [{}])[0].get("delta", {}).get("content") or ""
+                                        if piece:
+                                            got_or = True
+                                            _out({"delta": piece})
+                                    except Exception:
+                                        pass
+                        if got_or:
+                            if mode_key == "evil":
+                                _txt = "".join(x.get("delta", "") for x in pending_out)
+                                pending_out.clear()
+                                if not _validate_and_emit_evil(_txt, f"or/{mid}"):
+                                    continue
+                            emit({"done": True})
+                            return
+                    except Exception as e:
+                        pending_out.clear()
+                        if "401" in str(e):
+                            _mark_provider_failed(f"orkey:{k_idx}", e)
+                            break
+                        _mark_provider_failed(ck, e)
+                        print(f"[Geta] OR {mid} err:", e, flush=True)
 
-        if evil_backup:
-            if evil_ctx and _BA:
-                _BA.RECENT.setdefault(evil_ctx["cid_key"], []).append(evil_backup)
-                _BA.RECENT[evil_ctx["cid_key"]] = _BA.RECENT[evil_ctx["cid_key"]][-5:]
-            emit({"delta": evil_backup})
-            emit({"done": True})
+            if evil_backup:
+                if evil_ctx and _BA:
+                    _BA.RECENT.setdefault(evil_ctx["cid_key"], []).append(evil_backup)
+                    _BA.RECENT[evil_ctx["cid_key"]] = _BA.RECENT[evil_ctx["cid_key"]][-5:]
+                emit({"delta": evil_backup})
+                emit({"done": True})
+                return
+
+            emit({"error": "All AI providers are currently busy. Please try again."})
+
+        _BG_POOL.submit(_run_chat_generation_bg)
+        idx_ev = 0
+        try:
+            while True:
+                batch = []
+                done_flag = False
+                with job_rec["cond"]:
+                    while idx_ev >= len(job_rec["events"]):
+                        if job_rec["status"] != "running":
+                            done_flag = True
+                            break
+                        if not job_rec["cond"].wait(timeout=12.0):
+                            break
+                    if idx_ev < len(job_rec["events"]):
+                        batch = job_rec["events"][idx_ev:]
+                        idx_ev = len(job_rec["events"])
+                    if job_rec["status"] != "running" and idx_ev >= len(job_rec["events"]):
+                        done_flag = True
+                if not batch and not done_flag:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                for ev in batch:
+                    self.wfile.write(("data: " + json.dumps(ev, ensure_ascii=False) + "\n\n").encode("utf-8"))
+                    self.wfile.flush()
+                    if ev.get("done") or ev.get("error"):
+                        return
+                if done_flag:
+                    return
+        except Exception:
+            # Client switched chats or closed Geta: background job keeps running until completion!
             return
-
-        emit({"error": "All AI providers are currently busy. Please try again."})
 
     # ---------- JARVIS DESKTOP VOICE ASSISTANT (AUDIO/TEXT + WINDOWS ACTIONS) ----------
     def _handle_jarvis(self, email, u, body):

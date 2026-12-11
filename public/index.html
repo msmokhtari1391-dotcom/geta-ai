@@ -3370,9 +3370,91 @@ function createNewSession(resetMode = false) {
   saveSessions();
 }
 
+function getPendingJobs() {
+  try { return JSON.parse(localStorage.getItem("geta_pending_jobs") || "{}"); } catch (e) { return {}; }
+}
+function setPendingJob(sessId, jobId) {
+  if (!sessId) return;
+  const map = getPendingJobs();
+  if (jobId) map[sessId] = jobId;
+  else delete map[sessId];
+  try { localStorage.setItem("geta_pending_jobs", JSON.stringify(map)); } catch (e) {}
+}
+
+let DETACHING_STREAM = false;
+let ACTIVE_POLL_TIMER = null;
+
+async function resumePendingJobForSession(sessId) {
+  if (ACTIVE_POLL_TIMER) { clearInterval(ACTIVE_POLL_TIMER); ACTIVE_POLL_TIMER = null; }
+  const jobId = getPendingJobs()[sessId];
+  if (!jobId) return;
+  const sess = STATE.sessions.find(s => s.id === sessId);
+  if (!sess) return;
+
+  let placeholderEl = null;
+  const ensurePlaceholder = () => {
+    if (!placeholderEl && STATE.currentSessionId === sessId) {
+      $("heroState").style.display = "none";
+      placeholderEl = createAssistantPlaceholder();
+    }
+    return placeholderEl;
+  };
+
+  const pollOnce = async () => {
+    try {
+      const r = await fetch(`/api/chat/job?job_id=${encodeURIComponent(jobId)}`, { headers: authHeaders() });
+      if (!r.ok) {
+        if (r.status === 404) setPendingJob(sessId, null);
+        return false;
+      }
+      const d = await r.json();
+      const txt = (d.text || "").trim();
+      if (d.status === "running") {
+        if (STATE.currentSessionId === sessId) {
+          const el = ensurePlaceholder();
+          const c = el?.querySelector(".assistant-content");
+          if (c) {
+            c.style.color = txt ? "#e8eaed" : "#8ab4f8";
+            c.dir = isPersianText(txt) ? "rtl" : "ltr";
+            c.innerHTML = txt ? formatRichText(txt) : "در حال تکمیل پاسخ در پس‌زمینه...";
+          }
+        }
+        return true;
+      }
+      setPendingJob(sessId, null);
+      if (txt) {
+        const msgObj = { role: "assistant", text: txt, ...(d.market_chart ? { marketChart: d.market_chart } : {}) };
+        sess.messages.push(msgObj);
+        saveSessions();
+        if (STATE.currentSessionId === sessId) {
+          const el = ensurePlaceholder();
+          if (el) finalizeAssistantMessage(el, txt, null, null, msgObj);
+        }
+      } else if (d.error && STATE.currentSessionId === sessId) {
+        const el = ensurePlaceholder();
+        const c = el?.querySelector(".assistant-content");
+        if (c) { c.style.color = "#f28b82"; c.textContent = "Error: " + d.error; }
+      }
+      return false;
+    } catch (e) {
+      return false;
+    }
+  };
+
+  const keepGoing = await pollOnce();
+  if (keepGoing && STATE.currentSessionId === sessId) {
+    ACTIVE_POLL_TIMER = setInterval(async () => {
+      const more = await pollOnce();
+      if (!more && ACTIVE_POLL_TIMER) { clearInterval(ACTIVE_POLL_TIMER); ACTIVE_POLL_TIMER = null; }
+    }, 850);
+  }
+}
+
 function switchSession(id) {
   if (STATE.isGenerating) {
-    stopCurrentGeneration();
+    // Detach UI stream without killing the server background job!
+    DETACHING_STREAM = true;
+    try { ACTIVE_ABORT_CTRL?.abort(); } catch (e) {}
     STATE.isGenerating = false;
     updateComposerActionOrb();
   }
@@ -3389,6 +3471,7 @@ function switchSession(id) {
   }
   renderDrawerHistory();
   scrollToBottom();
+  resumePendingJobForSession(id);
 }
 
 function getCurrentSession() {
@@ -4445,6 +4528,7 @@ async function sendMessage(overrideText = null, speakReply = false) {
     attachments: currentAttachments
   };
   messagesArr.push(userMsg);
+  if (!STATE.isTemporary) saveSessions();
   appendMessageDOM(userMsg);
   scrollToBottom();
 
@@ -4504,13 +4588,20 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
     capturedMarketChart = mktObj;
   };
 
+  const activeSid = STATE.isTemporary ? null : STATE.currentSessionId;
+  const jobId = "job_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+  if (activeSid) setPendingJob(activeSid, jobId);
+
   try {
-    const replyText = await callAIWithFailover(messagesArr, latestAttachments, onToken, false, onStatus, onMarketChart);
+    const replyText = await callAIWithFailover(messagesArr, latestAttachments, onToken, false, onStatus, onMarketChart, jobId, activeSid);
+    if (activeSid) setPendingJob(activeSid, null);
     const finalOut = (replyText || streamedText || "").trim();
     const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
     const msgObj = { role: "assistant", text: finalOut, elapsedSec, ...(capturedMarketChart ? { marketChart: capturedMarketChart } : {}) };
     messagesArr.push(msgObj);
-    finalizeAssistantMessage(assistantEl, finalOut, null, null, msgObj);
+    if (STATE.isTemporary || STATE.currentSessionId === activeSid) {
+      finalizeAssistantMessage(assistantEl, finalOut, null, null, msgObj);
+    }
     saveSessions();
 
     if (speakReply || STATE.liveActive) {
@@ -4520,6 +4611,12 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
       }
     }
   } catch (err) {
+    if (err.name === "AbortError" && DETACHING_STREAM) {
+      DETACHING_STREAM = false;
+      // Server background job stays alive & pendingJob remains saved for resume!
+      return;
+    }
+    if (activeSid) setPendingJob(activeSid, null);
     if (err.name === "AbortError" && streamedText.trim()) {
       const partial = streamedText.trim() + "\n\n*(Stopped)*";
       const msgObj = { role: "assistant", text: partial, ...(capturedMarketChart ? { marketChart: capturedMarketChart } : {}) };
@@ -4540,7 +4637,7 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
   }
 }
 
-async function callAIWithFailover(messagesHistory, latestAttachments, onToken = null, forceFast = false, onStatus = null, onMarketChart = null) {
+async function callAIWithFailover(messagesHistory, latestAttachments, onToken = null, forceFast = false, onStatus = null, onMarketChart = null, jobId = null, chatId = null) {
   const modeKey = STATE.activeGame || STATE.persona;
   let sysInstruction = (PERSONA_PROMPTS[modeKey] || PERSONA_PROMPTS.normal).replace("{TIER}", STATE.tier);
   if (STATE.workTab === "task" && !forceFast) {
@@ -4566,6 +4663,8 @@ async function callAIWithFailover(messagesHistory, latestAttachments, onToken = 
       modeKey,
       system: sysInstruction,
       activeBookIds: STATE.activeBookIds || [],
+      job_id: jobId || undefined,
+      chat_id: chatId || undefined,
       messages: recent
     })
   });
