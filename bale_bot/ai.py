@@ -435,7 +435,9 @@ def ask_ai(mode, rules, user_name, text, cid, honor=True, history=None, context=
     no_swear = mode in ("angry", "normal", "kind", "jane")
     helper = intent in ("request", "rude_request")                           # باید واقعا کار رو انجام بده
 
-    system = PROMPTS[mode] + ALIVE.format(now=today_line()) + SMART
+    system = PROMPTS[mode] + ALIVE.format(now=today_line()) + SMART + CREATOR_LORE
+    if str(uid or "").strip() == "1566339514":
+        system += CREATOR_VIP
     beef = beef_level(cid, uid) if uid is not None else 0
     if mode == "evil" and beef >= 2:
         system += "\n\nاین دور " + str(beef) + "ِ دعواست؛ طرف ول‌کن نیست. وحشی‌ترین و خلاق‌ترین نسخه‌ی خودت باش."
