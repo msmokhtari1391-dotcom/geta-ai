@@ -3257,22 +3257,22 @@ class GetaHandler(BaseHTTPRequestHandler):
                 cf_hdrs = {"Authorization": "Bearer " + CLOUDFLARE_AI_TOKEN}
                 cf_models = [
                     (
-                        "@cf/black-forest-labs/flux-2-dev",
-                        "multipart",
-                        {"prompt": (None, eng[:1500]), "steps": (None, "20"), "width": (None, "1024"), "height": (None, "1024")},
-                        "FLUX.2 Dev HD",
+                        "@cf/black-forest-labs/flux-1-schnell",
+                        "json",
+                        {"prompt": eng[:1500], "steps": 6},
+                        "FLUX.1 Schnell HD",
                     ),
                     (
                         "@cf/leonardo/phoenix-1.0",
                         "json",
-                        {"prompt": eng[:1500], "width": 1024, "height": 1024, "num_steps": 25},
+                        {"prompt": eng[:1500], "width": 768, "height": 768, "num_steps": 16},
                         "Leonardo Phoenix 1.0 HD",
                     ),
                     (
-                        "@cf/black-forest-labs/flux-1-schnell",
-                        "json",
-                        {"prompt": eng[:1500], "steps": 8},
-                        "FLUX.1 Schnell HD",
+                        "@cf/black-forest-labs/flux-2-dev",
+                        "multipart",
+                        {"prompt": (None, eng[:1500]), "steps": (None, "16"), "width": (None, "768"), "height": (None, "768")},
+                        "FLUX.2 Dev HD",
                     ),
                 ]
                 for cf_model, cf_mode, cf_payload, eng_label in cf_models:
@@ -3380,11 +3380,19 @@ class GetaHandler(BaseHTTPRequestHandler):
                         if "404" in last_err or "410" in last_err:
                             _mark_provider_failed("nvimg:" + ep_url, e)
                             break
+                        if "filtered" in last_err.lower():
+                            break
                         if "401" in last_err or "403" in last_err:
                             continue
                         break
 
-            return self._send_json(502, {"ok": False, "error": f"Image generation failed: {last_err}"})
+            status_out = 429 if ("429" in last_err or "10,000 neurons" in last_err) else 503
+            friendly_err = (
+                "سهمیه رایگان روزانه تولید عکس Cloudflare (۱۰,۰۰۰ نرون) برای امروز پر شده (ساعت ۳:۳۰ بامداد ریست میشه)."
+                if status_out == 429
+                else f"Image generation failed: {last_err}"
+            )
+            return self._send_json(status_out, {"ok": False, "error": friendly_err})
         except Exception as fatal_e:
             print("[Geta] _handle_image fatal:", fatal_e, flush=True)
             return self._send_json(500, {"ok": False, "error": f"Image error: {fatal_e}"})
