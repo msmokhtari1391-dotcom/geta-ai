@@ -46,6 +46,11 @@ if os.path.exists(_ENV_FILE):
 
 import web_auth_bridge as WA
 try:
+    import tg_db as _TG_DB
+except Exception as _tgdb_err:
+    print("[Geta] tg_db import note:", _tgdb_err, flush=True)
+    _TG_DB = None
+try:
     import prompts as _BP
     import ai as _BA
 except Exception as _bp_err:
@@ -1379,7 +1384,29 @@ class GetaHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/health":
-            return self._send_json(200, {"ok": True, "service": "Geta Ultra Cloud v74"})
+            return self._send_json(200, {"ok": True, "service": "Geta Ultra Cloud v74", "tg_db": bool(_TG_DB and _TG_DB.get_db_chat_id(DATA_DIR))})
+
+        if path == "/api/sync/status" and _TG_DB is not None:
+            return self._send_json(200, {
+                "ok": True,
+                "db_chat_id": _TG_DB.get_db_chat_id(DATA_DIR),
+                "env": "vercel" if os.environ.get("VERCEL") else "katabump",
+            })
+
+        if path == "/api/sync/now" and _TG_DB is not None:
+            pulled = _TG_DB.pull_latest_snapshot(DATA_DIR, force=True)
+            pushed = _TG_DB.push_snapshot(DATA_DIR, source=("vercel" if os.environ.get("VERCEL") else "katabump"), reason="manual_api")
+            return self._send_json(200, {"ok": True, "pull": pulled, "push": pushed})
+
+        if path == "/api/cron/renew-remind" and _TG_DB is not None:
+            res = _TG_DB.check_and_send_renew_reminder(DATA_DIR)
+            return self._send_json(200, res)
+
+        if os.environ.get("VERCEL") and path.startswith("/api/") and _TG_DB is not None and path not in ("/api/market",):
+            try:
+                _TG_DB.ensure_fresh_local_db(DATA_DIR)
+            except Exception:
+                pass
 
         if path == "/api/market":
             qs = self.path.split("?", 1)[1] if "?" in self.path else ""
@@ -1471,6 +1498,16 @@ class GetaHandler(BaseHTTPRequestHandler):
             body = self._read_body()
         except Exception:
             return self._send_json(400, {"ok": False, "error": "Invalid JSON"})
+
+        if path in ("/api/tg/webhook", "/api/tg_webhook") and _TG_DB is not None:
+            res = _TG_DB.handle_telegram_update(body, DATA_DIR)
+            return self._send_json(200, res)
+
+        if os.environ.get("VERCEL") and path.startswith("/api/") and _TG_DB is not None:
+            try:
+                _TG_DB.ensure_fresh_local_db(DATA_DIR)
+            except Exception:
+                pass
 
         # ---------- AUTH: LOGIN WITH USERNAME OR EMAIL + PASSWORD ----------
         if path == "/api/auth/login":
@@ -3667,6 +3704,11 @@ def _launch_bale_bot_bg():
 
 
 def run_server():
+    if _TG_DB is not None:
+        try:
+            _TG_DB.start_katabump_sync_daemon(DATA_DIR)
+        except Exception as e:
+            print("[GetaSync] startup error:", e, flush=True)
     _launch_bale_bot_bg()
     try:
         _BG_POOL.submit(fetch_market_data, "7d")

@@ -1,0 +1,12 @@
+.env
+.env.local
+.vercel
+.git
+__pycache__
+*.pyc
+*.zip
+*.mp4
+desktop_app/
+data/
+Sync_Geta_Now.bat
+sync_geta_bundle.py
