@@ -33,7 +33,9 @@ _LAST_DATA_HASH = ""
 _CONFIG_FILE = "tg_db_config.json"
 _RENEW_STATE_FILE = "katabump_renew_state.json"
 
-DEFAULT_TG_TOKEN = "9169360202:AAFL5-gJCAEssvZ9DE-FcobJ_mgr4QGb9o4"
+DEFAULT_TG_TOKEN = "9164977698:AAENHPItXdAhaVwj6zdydEm2de-R6L7MGkE"
+DEFAULT_DB_CHAT_ID = "-1006098385225"
+DEFAULT_ALERT_CHAT_ID = "7268518424"
 DEFAULT_CHANNEL_INVITE = "https://t.me/+8qu8UDIlCrEwZGY0"
 KATABUMP_SERVER_URL = "https://dashboard.katabump.com/servers/edit?id=422547"
 
@@ -81,7 +83,25 @@ def get_db_chat_id(data_dir: str) -> str:
     if env_cid:
         return env_cid
     cfg = _load_cfg(data_dir)
-    return str(cfg.get("db_chat_id") or "").strip()
+    return str(cfg.get("db_chat_id") or DEFAULT_DB_CHAT_ID).strip()
+
+
+def get_alert_chat_id(data_dir: str) -> str:
+    env_aid = (os.environ.get("TELEGRAM_ALERT_CHAT_ID") or "").strip()
+    if env_aid:
+        return env_aid
+    cfg = _load_cfg(data_dir)
+    return str(cfg.get("alert_chat_id") or DEFAULT_ALERT_CHAT_ID).strip()
+
+
+def set_alert_chat_id(data_dir: str, chat_id) -> None:
+    cid = str(chat_id).strip()
+    if not cid:
+        return
+    cfg = _load_cfg(data_dir)
+    cfg["alert_chat_id"] = cid
+    cfg["updated_at"] = datetime.now(timezone.utc).isoformat()
+    _save_cfg(data_dir, cfg)
 
 
 def set_db_chat_id(data_dir: str, chat_id) -> None:
@@ -422,6 +442,9 @@ def handle_telegram_update(upd: dict, data_dir: str) -> dict:
     if not chat_id:
         return {"ok": True, "ignored": True}
 
+    if msg.get("chat", {}).get("type") == "private":
+        set_alert_chat_id(data_dir, chat_id)
+
     text = (msg.get("text") or "").strip()
     if text.startswith("/start") or text.startswith("/help"):
         cur_db = get_db_chat_id(data_dir)
@@ -461,11 +484,12 @@ def check_and_send_renew_reminder(data_dir: str, force: bool = False) -> dict:
     """
     KataBump dashboard login uses Cloudflare Turnstile (anti-bot), so a serverless script
     cannot bypass Turnstile to click Renew automatically. Instead, this sends a reliable
-    every-4-days Telegram alert (first alert on/after 2026-12-13) with the direct Renew link.
+    every-4-days Telegram alert directly to the user's private DM (alert_chat_id) with
+    the direct Renew link.
     """
-    chat_id = get_db_chat_id(data_dir)
+    chat_id = get_alert_chat_id(data_dir)
     if not chat_id:
-        return {"ok": False, "error": "No DB chat_id registered"}
+        return {"ok": False, "error": "No alert_chat_id registered"}
 
     state_path = os.path.join(data_dir, _RENEW_STATE_FILE)
     state = _read_json_safe(state_path, {})
