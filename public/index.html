@@ -4555,7 +4555,7 @@ async function sendMessage(overrideText = null, speakReply = false) {
     && !/(چطوری|چجوری|کد|اسکریپت|پایتون|how to|code|script)/i.test(text)
     && (
       /^Generate image:\s*/i.test(text)
-      || (currentAttachments.some(a => a.type === "image") && /(?:ادیت|ویرایش|تغییر|عوض|بساز|بکش|طراحی|شبیه|رفرنس|پس‌زمینه|بک‌گراند|لباس|مدل|استایل|edit|remix|turn into|change|replace)/i.test(text))
+      || (currentAttachments.some(a => a.type === "image") && /(?:ادیت|ویرایش|تغییر|عوض|بساز|بکش|طراحی|شبیه|رفرنس|پس[\s\u200c]*زمینه|بک[\s\u200c]*گراند|لباس|مدل|استایل|بزار|بذار|قرار\s*بده|حذف\s*کن|پاک\s*کن|اضافه\s*کن|تبدیل\s*کن|edit|remix|turn into|change|replace|background|remove|add)/i.test(text))
       || /(?:عکس|تصویر|عکسی|تصویری|پوستر|والپیپر|لوگو).*(?:بساز|بکش|تولید کن|درست کن|طراحی کن|بزن)/i.test(text)
       || /(?:بساز|بکش|تولید کن|درست کن|طراحی کن).*(?:عکس|تصویر|والپیپر|لوگو)/i.test(text)
       || /^(?:generate|create|draw|make|paint)\s+(?:an?\s+)?(?:image|picture|photo|illustration|artwork|wallpaper|logo)\b/i.test(text)
