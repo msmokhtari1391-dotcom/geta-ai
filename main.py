@@ -3407,18 +3407,20 @@ class GetaHandler(BaseHTTPRequestHandler):
 
             def _visual_ip_rewrite(p_txt):
                 reps = [
-                    (r"\bbatman\b|\bبتمن\b", "sleek black pointed-ear nocturnal vigilante hero"),
-                    (r"\bspider-?man\b|\bاسپایدرمن\b|\bمرد عنکبوتی\b", "red and navy web-patterned acrobatic vigilante hero with white angular eye lenses"),
-                    (r"\bsuperman\b|\bسوپرمن\b", "classic blue and crimson caped flying hero"),
-                    (r"\biron\s*man\b|\bآیرون\s*من\b", "metallic crimson and gold futuristic armored tech suit"),
-                    (r"\bjoker\b|\bجوکر\b", "theatrical green-haired grinning purple-suited clown villain"),
-                    (r"\bdeadpool\b|\bددپول\b", "red and black tactical masked mercenary antihero"),
+                    (r"\bbatman\b|\bبتمن\b", "sleek black pointed-ear nocturnal vigilante hero in dramatic dark armor and cape, moody cinematic rim lighting"),
+                    (r"\bspider-?man\b|\bاسپایدرمن\b|\bمرد عنکبوتی\b", "red and navy web-patterned acrobatic superhero with white angular eye lenses, dynamic action pose"),
+                    (r"\bsuperman\b|\bسوپرمن\b", "classic blue and crimson caped flying hero, heroic golden hour lighting"),
+                    (r"\biron\s*man\b|\bآیرون\s*من\b|\bایرون\s*من\b", "futuristic crimson and gold titanium armored superhero with glowing cyan chest arc reactor and glowing white eye slits, dramatic cinematic lighting"),
+                    (r"\bjoker\b|\bجوکر\b", "theatrical green-haired grinning purple-suited clown villain, dramatic neon lighting"),
+                    (r"\bdeadpool\b|\bددپول\b", "red and black tactical masked mercenary antihero with white eye lenses"),
                     (r"\bspongebob\b|\bباب اسفنجی\b", "cheerful yellow square sea sponge character in brown shorts and red tie"),
                     (r"\bmickey\s*mouse\b|\bمیکی موس\b", "cheerful classic cartoon black mouse with round ears and red shorts"),
                 ]
                 out_p = p_txt
                 for pat, rep in reps:
                     out_p = re.sub(pat, rep, out_p, flags=re.IGNORECASE)
+                if "balanced exposure" not in out_p:
+                    out_p += ", balanced exposure, crisp vibrant colors, dramatic depth"
                 return out_p
 
             eng_nv = _visual_ip_rewrite(eng)
@@ -3431,7 +3433,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             nv_endpoints = [
                 (
                     "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
-                    {"prompt": eng_nv, "width": 1024, "height": 1024, "steps": 4},
+                    {"prompt": eng_nv, "width": 1024, "height": 1024, "steps": 16},
                     "NVIDIA FLUX 3 Klein HD",
                 ),
             ]
