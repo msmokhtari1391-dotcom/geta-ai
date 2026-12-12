@@ -2201,6 +2201,33 @@ class GetaHandler(BaseHTTPRequestHandler):
         def keepalive():
             pass
 
+        # Smart server-side Image Generation / Reference Edit detection (works even on cached clients!)
+        last_atts = (messages[-1].get("attachments") or []) if messages else []
+        ref_imgs = [
+            {"base64": a["base64"], "mime": a.get("mime", "image/jpeg")}
+            for a in last_atts
+            if isinstance(a, dict) and a.get("type") == "image" and a.get("base64")
+        ]
+        if mode_key != "evil" and self._detect_image_intent(last_user_txt, bool(ref_imgs)):
+            emit({"status": "در حال ادیت تصویر رفرنس..." if ref_imgs else "در حال ساخت تصویر HD..."})
+            img_code, img_res = self._generate_image_core(
+                email,
+                {"prompt": last_user_txt, "reference_images": ref_imgs},
+            )
+            if img_code == 200 and img_res.get("ok"):
+                reply_txt = f"Generated via **{img_res['engine']}**\n*{img_res['prompt']}*"
+                emit({"image_url": img_res["url"], "delta": reply_txt})
+                emit({"done": True})
+            else:
+                emit({"error": img_res.get("error") or "Image generation failed"})
+            try:
+                for ev in job_rec["events"]:
+                    self.wfile.write(f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+            except Exception:
+                pass
+            return
+
         is_market_query = bool(re.search(
             r"(دلار|تتر|قیمت|ارز|بیت‌?کوین|اتریوم|طلا|سکه|یورو|درهم|پوند|نمودار|چارت|dollar|usdt|btc|eth|gold|coin|eur|chart|market)",
             last_user_txt,
@@ -2365,7 +2392,8 @@ class GetaHandler(BaseHTTPRequestHandler):
                 f"- قانون حیاتی لحن و زبان فارسی: همیشه فارسی محاوره‌ایِ کاملاً روان، طبیعی و معیارِ تهران حرف بزن (مثل یک دوست تهرانی باهوش). هرگز جملات شکسته، غلط، نامفهوم یا ترجمه‌شده از انگلیسی ننویس! هرگز نگو «من یک دستیار هوش مصنوعی هستم و احساسات شخصی ندارم». در شروع پیام‌ها خودت را معرفی نکن (نگو «سلام من گتا هستم» یا «روی مدل فلان کار می‌کنم»)، مستقیم و طبیعی جواب بده. اگر کاربر شوخی کرد یا تیکه انداخت یا فحش داد، قاطی نکن و نصیحت نکن؛ خونسرد، باهوش و رفیقانه جوابش رو بده.\n"
                 f"- قابلیت‌های واقعی تو: تحلیل مستقیم ویدیوهای یوتیوب (تصویر و صدا)، خواندن منابع NotebookLM داخلی (PDF، لینک سایت، یوتیوب، متن)، حل تمرین ریاضی با LaTeX، کدنویسی با Live Code Canvas، ساخت عکس HD، پیکسل‌ساز مستقیم AI Pixel Draw، قیمت لحظه‌ای و نمودار زنده دلار، طلا، سکه و کریپتو، جستجوی وب زنده، ویس فارسی/انگلیسی و شخصیت‌ها/بازی‌ها.\n"
                 f"- قابلیت‌های نسخه دسکتاپ ویندوز گتا (Geta Desktop Suite & Assistant): دستیار صوتی شناور شبیه Dynamic Island (Geta Assistant با بیدارباش «هی گتا / Hey Geta» یا صدای ضبط‌شده کاربر و میانبر Alt+Space، با بخش آفلاین برای باز کردن و بستن برنامه‌ها، خاموش/ری‌استارت/خواب/قفل ویندوز، کنترل ولوم و مدیا، تغییر تم ویجت‌ها، والپیپر و تایمرها حتی بدون اینترنت و بسته‌شدن خودکار پس از ۱۰ ثانیه بی‌کاری)، ۳ نوع ویجت ساعت Liquid Glass در ۳ تم سریالی، ویجت قیمت ارز و طلا در ۴ تم (Bull vs Bear، Breaking Bad سه‌بعدی، Stranger Things و The Mentalist)، ویجت مانیتورینگ سیستم (CPU/RAM/Net)، زمان‌بند والپیپر ۷ روز × ۵ زمان، ابزارهای ویندوز، یادداشت و کلیپ‌بورد و نمایش پسوردهای وای‌فای، همراه با میانبرهای Alt+G (چت گتا) و Alt+D (Desktop Studio).\n"
-                f"- اگر ویدیوی یوتیوب به این پیام پیوست شده، مستقیم خودِ ویدیو (صدا و تصویرش) را تحلیل و خلاصه کن و هرگز نگو «زیرنویس ندارد»."
+                f"- اگر ویدیوی یوتیوب به این پیام پیوست شده، مستقیم خودِ ویدیو (صدا و تصویرش) را تحلیل و خلاصه کن و هرگز نگو «زیرنویس ندارد».\n"
+                f"- هرگز متن جعلی مثل «Generated via NVIDIA FLUX...» یا توصیف ساختگی خروجی عکس ننویس."
                 f"{creator_lore}{creator_vip_rule}{cat_mode_rule}"
             )
             sys_inst = (
@@ -3331,18 +3359,57 @@ class GetaHandler(BaseHTTPRequestHandler):
                 })
         return self._send_json(503, {"ok": False, "error": "TTS unavailable right now"})
 
-    # ---------- SERVER-SIDE HD PHOTOREALISTIC IMAGE GENERATION (CLOUDFLARE FLUX.2 DEV / PHOENIX / NVIDIA / POLLINATIONS) ----------
-    def _handle_image(self, email, u, body):
+    # ---------- SERVER-SIDE HD PHOTOREALISTIC IMAGE GENERATION & REFERENCE EDITING ----------
+    def _detect_image_intent(self, text_in, has_ref_image=False):
+        t = (text_in or "").strip()
+        if not t or len(t) > 1500:
+            return False
+        if re.search(r"(کد|اسکریپت|پایتون|html|css|javascript|چطوری|چجوری|توضیح بده|معنی|ترجمه|خلاصه|این عکس چیه|چی تو عکسه|کیه تو عکس|how to|explain|code|script)", t, re.I):
+            return False
+        if re.search(r"(?:عکس|تصویر|عکسی|تصویری|پوستر|والپیپر|لوگو).*(?:بساز|بکش|تولید کن|درست کن|طراحی کن|بزن|بده)", t, re.I):
+            return True
+        if re.search(r"(?:بساز|بکش|تولید کن|درست کن|طراحی کن).*(?:عکس|تصویر|والپیپر|لوگو)", t, re.I):
+            return True
+        if re.search(r"^(?:generate|create|draw|make|paint)\s+(?:an?\s+)?(?:image|picture|photo|illustration|artwork|wallpaper|logo)\b", t, re.I):
+            return True
+        if has_ref_image:
+            if re.search(r"(بک[\s\u200c]*گراند|پس[\s\u200c]*زمینه|ادیت|ویرایش|عوض|تغییر|بزار|بذار|قرار\s*بده|حذف\s*کن|پاک\s*کن|اضافه\s*کن|تبدیل\s*کن|شبیه|رفرنس|لباس|رنگ|انیمه|کارتون|سه‌بعدی|سه بعدی|سینمایی|edit|remix|change|replace|background|remove|add|turn into)", t, re.I):
+                return True
+            if GROQ_KEY and _HTTP is not None and len(t) < 280:
+                try:
+                    gr = _HTTP.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
+                        json={
+                            "model": "llama-3.1-8b-instant",
+                            "messages": [
+                                {"role": "system", "content": "The user attached an image. Reply ONLY with 'IMAGE' if they want to edit, modify, remix, or generate a new image from it. Reply ONLY with 'CHAT' if they are asking a question, describing, translating, or chatting about it."},
+                                {"role": "user", "content": t},
+                            ],
+                            "max_tokens": 5,
+                            "temperature": 0,
+                        },
+                        timeout=3,
+                    )
+                    if gr.status_code == 200:
+                        ans = ((gr.json().get("choices") or [{}])[0].get("message") or {}).get("content", "").strip().upper()
+                        if ans.startswith("IMAGE"):
+                            return True
+                except Exception:
+                    pass
+        return False
+
+    def _generate_image_core(self, email, body):
         try:
             ok, err = check_and_increment_quota(email, "images")
             if not ok:
-                return self._send_json(403, {"ok": False, "error": err})
+                return 403, {"ok": False, "error": err}
             prompt = (body.get("prompt") or "").strip()
             style = (body.get("style") or "normal").strip().lower()
             aspect_ratio = (body.get("aspect_ratio") or "1:1").strip()
             ref_images = body.get("reference_images") or []
             if not prompt:
-                return self._send_json(400, {"ok": False, "error": "Empty prompt"})
+                return 400, {"ok": False, "error": "Empty prompt"}
 
             # Detect inline aspect ratio hints in prompt too
             if aspect_ratio == "1:1":
@@ -3480,7 +3547,7 @@ class GetaHandler(BaseHTTPRequestHandler):
 
                         if ctype.startswith("image/") and len(raw) > 20000:
                             durl = _save_media_bytes(raw, ctype.split(";")[0])
-                            return self._send_json(200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl})
+                            return 200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl}
                         data = json.loads(raw.decode("utf-8", errors="ignore"))
                         b64_img = ((data.get("result") or {}).get("image")) or data.get("image") or ""
                         if b64_img:
@@ -3490,7 +3557,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                             if len(img_bytes) > 20000:
                                 out_ctype = "image/jpeg" if img_bytes[:2] == b"\xff\xd8" else "image/png"
                                 durl = _save_media_bytes(img_bytes, out_ctype)
-                                return self._send_json(200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl})
+                                return 200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl}
                     except Exception as cfe:
                         last_err = f"{eng_label}: {cfe}"
                         print(f"[Geta] CF Img {eng_label} err:", cfe, flush=True)
@@ -3560,7 +3627,7 @@ class GetaHandler(BaseHTTPRequestHandler):
 
                         if ctype.startswith("image/") and len(raw) > 25000:
                             durl = _save_media_bytes(raw, ctype.split(";")[0])
-                            return self._send_json(200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl})
+                            return 200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl}
                         data = json.loads(raw.decode("utf-8", errors="ignore"))
                         first_art = (data.get("artifacts") or [{}])[0]
                         if first_art.get("finishReason") == "CONTENT_FILTERED":
@@ -3578,7 +3645,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                             if len(img_bytes) > 25000:
                                 out_ctype = "image/jpeg" if img_bytes[:2] == b"\xff\xd8" else "image/png"
                                 durl = _save_media_bytes(img_bytes, out_ctype)
-                                return self._send_json(200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl})
+                                return 200, {"ok": True, "engine": eng_label, "prompt": eng, "url": durl}
                     except Exception as e:
                         last_err = str(e)
                         print(f"[Geta] NVIDIA Img {eng_label} err:", last_err, flush=True)
@@ -3597,10 +3664,14 @@ class GetaHandler(BaseHTTPRequestHandler):
                 if status_out == 429
                 else f"Image generation failed: {last_err}"
             )
-            return self._send_json(status_out, {"ok": False, "error": friendly_err})
+            return status_out, {"ok": False, "error": friendly_err}
         except Exception as fatal_e:
             print("[Geta] _handle_image fatal:", fatal_e, flush=True)
-            return self._send_json(500, {"ok": False, "error": f"Image error: {fatal_e}"})
+            return 500, {"ok": False, "error": f"Image error: {fatal_e}"}
+
+    def _handle_image(self, email, u, body):
+        code, res = self._generate_image_core(email, body)
+        return self._send_json(code, res)
 
 
     # ---------- PURE AI PIXEL-ART BLUEPRINT ENGINE (ZERO FLUX / ZERO PHOTO PIXELATION!) ----------

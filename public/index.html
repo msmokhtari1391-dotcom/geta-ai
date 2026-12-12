@@ -4626,6 +4626,7 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
   let streamedText = "";
   let lastRender = 0;
   let capturedMarketChart = null;
+  let capturedImageUrl = null;
 
   const onToken = (fullSoFar) => {
     streamedText = fullSoFar;
@@ -4656,20 +4657,29 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
   const onMarketChart = (mktObj) => {
     capturedMarketChart = mktObj;
   };
+  const onImageUrl = (imgUrl) => {
+    capturedImageUrl = imgUrl;
+  };
 
   const activeSid = STATE.isTemporary ? null : STATE.currentSessionId;
   const jobId = "job_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
   if (activeSid) setPendingJob(activeSid, jobId);
 
   try {
-    const replyText = await callAIWithFailover(messagesArr, latestAttachments, onToken, false, onStatus, onMarketChart, jobId, activeSid);
+    const replyText = await callAIWithFailover(messagesArr, latestAttachments, onToken, false, onStatus, onMarketChart, jobId, activeSid, onImageUrl);
     if (activeSid) setPendingJob(activeSid, null);
     const finalOut = (replyText || streamedText || "").trim();
     const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
-    const msgObj = { role: "assistant", text: finalOut, elapsedSec, ...(capturedMarketChart ? { marketChart: capturedMarketChart } : {}) };
+    const msgObj = {
+      role: "assistant",
+      text: finalOut,
+      elapsedSec,
+      ...(capturedMarketChart ? { marketChart: capturedMarketChart } : {}),
+      ...(capturedImageUrl ? { imageGenUrl: capturedImageUrl } : {})
+    };
     messagesArr.push(msgObj);
     if (STATE.isTemporary || STATE.currentSessionId === activeSid) {
-      finalizeAssistantMessage(assistantEl, finalOut, null, null, msgObj);
+      finalizeAssistantMessage(assistantEl, finalOut, capturedImageUrl, null, msgObj);
     }
     saveSessions();
 
@@ -4706,7 +4716,7 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
   }
 }
 
-async function callAIWithFailover(messagesHistory, latestAttachments, onToken = null, forceFast = false, onStatus = null, onMarketChart = null, jobId = null, chatId = null) {
+async function callAIWithFailover(messagesHistory, latestAttachments, onToken = null, forceFast = false, onStatus = null, onMarketChart = null, jobId = null, chatId = null, onImageUrl = null) {
   const modeKey = STATE.activeGame || STATE.persona;
   let sysInstruction = (PERSONA_PROMPTS[modeKey] || PERSONA_PROMPTS.normal).replace("{TIER}", STATE.tier);
   if (STATE.workTab === "task" && !forceFast) {
@@ -4770,6 +4780,7 @@ async function callAIWithFailover(messagesHistory, latestAttachments, onToken = 
         if (ev.error) throw new Error(ev.error);
         if (ev.status && onStatus) onStatus(ev.status);
         if (ev.market_chart && onMarketChart) onMarketChart(ev.market_chart);
+        if (ev.image_url && onImageUrl) onImageUrl(ev.image_url);
         if (ev.delta) {
           full += ev.delta;
           if (onToken) onToken(full);
