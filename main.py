@@ -3405,6 +3405,23 @@ class GetaHandler(BaseHTTPRequestHandler):
                         if "429" in str(cfe) or "quota" in str(cfe).lower():
                             _mark_provider_failed("cfimg:" + cf_model, cfe)
 
+            def _visual_ip_rewrite(p_txt):
+                reps = [
+                    (r"\bbatman\b|\bبتمن\b", "sleek black pointed-ear nocturnal vigilante hero"),
+                    (r"\bspider-?man\b|\bاسپایدرمن\b|\bمرد عنکبوتی\b", "red and navy web-patterned acrobatic vigilante hero with white angular eye lenses"),
+                    (r"\bsuperman\b|\bسوپرمن\b", "classic blue and crimson caped flying hero"),
+                    (r"\biron\s*man\b|\bآیرون\s*من\b", "metallic crimson and gold futuristic armored tech suit"),
+                    (r"\bjoker\b|\bجوکر\b", "theatrical green-haired grinning purple-suited clown villain"),
+                    (r"\bdeadpool\b|\bددپول\b", "red and black tactical masked mercenary antihero"),
+                    (r"\bspongebob\b|\bباب اسفنجی\b", "cheerful yellow square sea sponge character in brown shorts and red tie"),
+                    (r"\bmickey\s*mouse\b|\bمیکی موس\b", "cheerful classic cartoon black mouse with round ears and red shorts"),
+                ]
+                out_p = p_txt
+                for pat, rep in reps:
+                    out_p = re.sub(pat, rep, out_p, flags=re.IGNORECASE)
+                return out_p
+
+            eng_nv = _visual_ip_rewrite(eng)
             nv_img_keys = []
             for k in ([NVIDIA_KEY_FLUX] + NVIDIA_KEY_POOL):
                 if k and k not in nv_img_keys:
@@ -3414,7 +3431,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             nv_endpoints = [
                 (
                     "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
-                    {"prompt": eng, "width": 1024, "height": 1024, "steps": 4},
+                    {"prompt": eng_nv, "width": 1024, "height": 1024, "steps": 4},
                     "NVIDIA FLUX 3 Klein HD",
                 ),
             ]
