@@ -3339,16 +3339,108 @@ class GetaHandler(BaseHTTPRequestHandler):
                 return self._send_json(403, {"ok": False, "error": err})
             prompt = (body.get("prompt") or "").strip()
             style = (body.get("style") or "normal").strip().lower()
+            aspect_ratio = (body.get("aspect_ratio") or "1:1").strip()
+            ref_images = body.get("reference_images") or []
             if not prompt:
                 return self._send_json(400, {"ok": False, "error": "Empty prompt"})
 
-            eng = enhance_image_prompt(prompt, style=style)
+            # Detect inline aspect ratio hints in prompt too
+            if aspect_ratio == "1:1":
+                if re.search(r"\b16[:x]9\b|افقی|واید|عریض|wallpaper|بنر", prompt, re.I):
+                    aspect_ratio = "16:9"
+                elif re.search(r"\b9[:x]16\b|عمودی|استوری|پوستر|موبایل|ریلز", prompt, re.I):
+                    aspect_ratio = "9:16"
+                elif re.search(r"\b4[:x]3\b", prompt, re.I):
+                    aspect_ratio = "4:3"
+                elif re.search(r"\b3[:x]4\b", prompt, re.I):
+                    aspect_ratio = "3:4"
+
+            _RATIO_DIMS = {
+                "1:1": (1024, 1024),
+                "16:9": (1280, 720),
+                "9:16": (720, 1280),
+                "4:3": (1152, 864),
+                "3:4": (864, 1152),
+            }
+            img_w, img_h = _RATIO_DIMS.get(aspect_ratio, (1024, 1024))
+
+            style_map = {
+                "cinematic": "dramatic IMAX cinema frame, anamorphic lens flare, volumetric lighting, color graded, 8k",
+                "photorealistic": "ultra-photorealistic raw DSLR photograph, 35mm f/1.4, natural skin and material textures, 8k",
+                "anime": "high-budget Japanese anime film still, Makoto Shinkai lighting, crisp cel shading, vibrant colors",
+                "3d": "Pixar / Unreal Engine 5 3D CGI render, subsurface scattering, global illumination, octane render",
+                "cyberpunk": "futuristic neon cyberpunk night scene, wet reflections, cyan and crimson rim lights, 8k",
+                "oil_painting": "museum-quality classical oil painting on canvas, rich brushwork, chiaroscuro lighting",
+                "logo": "clean minimal vector emblem logo, sharp geometric symmetry, dark luxury background",
+            }
+            style_suffix = style_map.get(style, "")
+
+            # If user attached reference image(s), use Vision AI to extract exact subject/style/composition
+            # and merge seamlessly with the user's edit/remix instruction.
+            ref_blueprint = ""
+            valid_refs = [ri for ri in ref_images if isinstance(ri, dict) and ri.get("base64")][:3]
+            if valid_refs:
+                vision_instruction = (
+                    "You are a master visual director for AI image editing and reference synthesis.\n"
+                    f"User's edit/creation request: {prompt}\n"
+                    "Analyze the attached reference image(s) carefully. Describe the EXACT visual appearance of the subject "
+                    "(face, hair, age, clothing, proportions, materials, pose, framing, and key visual traits) AND apply "
+                    "every change, edit, new background, lighting, or style requested by the user.\n"
+                    "Output ONLY ONE rich English image-generation prompt (70-130 words), vivid and concrete, "
+                    "with NO markdown, NO intro, and NO copyrighted brand/superhero names."
+                )
+                # Try Gemini Vision first, then Groq Vision
+                active_gem_keys = GEMINI_KEYS if GEMINI_KEYS else ([GEMINI_KEY] if GEMINI_KEY else [])
+                for gk in active_gem_keys[:2]:
+                    try:
+                        v_parts = [{"text": vision_instruction}]
+                        for ri in valid_refs:
+                            v_parts.append({"inlineData": {"mimeType": ri.get("mime", "image/jpeg"), "data": ri["base64"]}})
+                        v_url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gk}"
+                        v_body = {"contents": [{"role": "user", "parts": v_parts}], "generationConfig": {"temperature": 0.4, "maxOutputTokens": 260}}
+                        if _HTTP is not None:
+                            vr = _HTTP.post(v_url, json=v_body, timeout=(6, 20))
+                            if vr.status_code == 200:
+                                vd = vr.json()
+                                cand_txt = (((vd.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text", "").strip()
+                                if len(cand_txt) > 20:
+                                    ref_blueprint = cand_txt
+                                    break
+                    except Exception:
+                        pass
+                if not ref_blueprint and GROQ_KEY:
+                    try:
+                        g_content = [{"type": "text", "text": vision_instruction}]
+                        for ri in valid_refs[:1]:
+                            g_content.append({"type": "image_url", "image_url": {"url": f"data:{ri.get('mime','image/jpeg')};base64,{ri['base64']}"}})
+                        gr = _HTTP.post(
+                            "https://api.groq.com/openai/v1/chat/completions",
+                            headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
+                            json={"model": "meta-llama/llama-4-scout-17b-16e-instruct", "messages": [{"role": "user", "content": g_content}], "max_tokens": 260},
+                            timeout=(6, 20),
+                        )
+                        if gr.status_code == 200:
+                            cand_txt = ((gr.json().get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
+                            if len(cand_txt) > 20:
+                                ref_blueprint = cand_txt
+                    except Exception:
+                        pass
+
+            eng = ref_blueprint if ref_blueprint else enhance_image_prompt(prompt, style=style)
+            if style_suffix and style_suffix[:18].lower() not in eng.lower():
+                eng = f"{eng}, {style_suffix}"
             last_err = "Image endpoints busy"
 
             # 1) Primary: Cloudflare Workers AI (FLUX.2 Dev -> Leonardo Phoenix 1.0 -> FLUX.1 Schnell)
             if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_TOKEN:
                 cf_base = f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run"
                 cf_hdrs = {"Authorization": "Bearer " + CLOUDFLARE_AI_TOKEN}
+                flux2_payload = {"prompt": (None, eng[:1500]), "steps": (None, "16"), "width": (None, str(img_w)), "height": (None, str(img_h))}
+                if valid_refs:
+                    try:
+                        flux2_payload["input_image_0"] = ("ref.jpg", base64.b64decode(valid_refs[0]["base64"]), valid_refs[0].get("mime", "image/jpeg"))
+                    except Exception:
+                        pass
                 cf_models = [
                     (
                         "@cf/black-forest-labs/flux-1-schnell",
@@ -3359,13 +3451,13 @@ class GetaHandler(BaseHTTPRequestHandler):
                     (
                         "@cf/leonardo/phoenix-1.0",
                         "json",
-                        {"prompt": eng[:1500], "width": 768, "height": 768, "num_steps": 16},
+                        {"prompt": eng[:1500], "width": min(img_w, 1024), "height": min(img_h, 1024), "num_steps": 16},
                         "Leonardo Phoenix 1.0 HD",
                     ),
                     (
                         "@cf/black-forest-labs/flux-2-dev",
                         "multipart",
-                        {"prompt": (None, eng[:1500]), "steps": (None, "16"), "width": (None, "768"), "height": (None, "768")},
+                        flux2_payload,
                         "FLUX.2 Dev HD",
                     ),
                 ]
@@ -3433,8 +3525,8 @@ class GetaHandler(BaseHTTPRequestHandler):
             nv_endpoints = [
                 (
                     "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
-                    {"prompt": eng_nv, "width": 1024, "height": 1024, "steps": 16},
-                    "NVIDIA FLUX 3 Klein HD",
+                    {"prompt": eng_nv, "width": img_w, "height": img_h, "steps": 16},
+                    "NVIDIA FLUX 3 Klein HD" + (" (Ref Edit)" if valid_refs else ""),
                 ),
             ]
 

@@ -3887,10 +3887,62 @@ function renderAttachmentsStrip() {
 /* ============================================================================
    IMAGE GENERATION (MULTI-PROVIDER WITH BLOB FETCH + HF FLUX OPTION)
    ============================================================================ */
-async function generateAIImage(promptText) {
+async function useImageAsReference(imgUrl) {
+  try {
+    let dataUrl = imgUrl;
+    if (!imgUrl.startsWith("data:")) {
+      const resp = await fetch(imgUrl);
+      const blob = await resp.blob();
+      dataUrl = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(blob);
+      });
+    }
+    const mimeMatch = String(dataUrl).match(/^data:([^;]+);base64,(.+)$/);
+    if (!mimeMatch) return;
+    STATE.attachments.push({
+      name: "reference-image.png",
+      type: "image",
+      mime: mimeMatch[1] || "image/png",
+      dataUrl,
+      base64: mimeMatch[2]
+    });
+    renderAttachmentsStrip();
+    const inp = $("chatInput");
+    if (!inp.value.trim()) {
+      inp.value = "Generate image: ";
+    }
+    inp.focus();
+    updateComposerActionOrb();
+  } catch (e) {
+    console.warn("useImageAsReference err:", e);
+  }
+}
+
+async function generateAIImage(promptText, refAttachments = null) {
   $("heroState").style.display = "none";
+  const refs = Array.isArray(refAttachments) ? refAttachments : [...STATE.attachments];
+  if (!refAttachments) {
+    STATE.attachments = [];
+    renderAttachmentsStrip();
+  }
+  const refImages = refs
+    .filter(a => a && a.type === "image" && a.base64)
+    .slice(0, 3)
+    .map(a => ({ base64: a.base64, mime: a.mime || "image/jpeg" }));
+
+  let detectedStyle = "normal";
+  if (/انیمه|anime/i.test(promptText)) detectedStyle = "anime";
+  else if (/سه‌بعدی|سه بعدی|3d|پیکسار|pixar/i.test(promptText)) detectedStyle = "3d";
+  else if (/سایبرپانک|cyberpunk|نئون/i.test(promptText)) detectedStyle = "cyberpunk";
+  else if (/سینمایی|cinematic/i.test(promptText)) detectedStyle = "cinematic";
+  else if (/واقعی|photorealistic|طبیعی/i.test(promptText)) detectedStyle = "photorealistic";
+  else if (/نقاشی|رنگ روغن|oil painting/i.test(promptText)) detectedStyle = "oil_painting";
+  else if (/لوگو|logo/i.test(promptText)) detectedStyle = "logo";
+
   const messagesArr = STATE.isTemporary ? STATE.tempMessages : getCurrentSession().messages;
-  const userMsg = { role: "user", text: `Generate image: ${promptText}`, attachments: [] };
+  const userMsg = { role: "user", text: `Generate image: ${promptText}`, attachments: refs };
   messagesArr.push(userMsg);
   appendMessageDOM(userMsg);
   scrollToBottom();
@@ -3900,7 +3952,11 @@ async function generateAIImage(promptText) {
     const res = await fetch("/api/image", {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ prompt: promptText })
+      body: JSON.stringify({
+        prompt: promptText,
+        style: detectedStyle,
+        reference_images: refImages
+      })
     });
     const rawResp = await res.text();
     let data = {};
@@ -4495,18 +4551,22 @@ async function sendMessage(overrideText = null, speakReply = false) {
     setWorkTab("task");
     text = text.replace(/^@Math\s*/i, "").trim() + "\n\n(Solve step-by-step with crystal-clear LaTeX equations.)";
   } else if (
-    currentAttachments.length === 0
-    && text.length <= 2000
+    text.length <= 2000
     && !/(چطوری|چجوری|کد|اسکریپت|پایتون|how to|code|script)/i.test(text)
     && (
-      /(?:عکس|تصویر|عکسی|تصویری|پوستر|والپیپر|لوگو).*(?:بساز|بکش|تولید کن|درست کن|طراحی کن|بزن)/i.test(text)
+      /^Generate image:\s*/i.test(text)
+      || (currentAttachments.some(a => a.type === "image") && /(?:ادیت|ویرایش|تغییر|عوض|بساز|بکش|طراحی|شبیه|رفرنس|پس‌زمینه|بک‌گراند|لباس|مدل|استایل|edit|remix|turn into|change|replace)/i.test(text))
+      || /(?:عکس|تصویر|عکسی|تصویری|پوستر|والپیپر|لوگو).*(?:بساز|بکش|تولید کن|درست کن|طراحی کن|بزن)/i.test(text)
       || /(?:بساز|بکش|تولید کن|درست کن|طراحی کن).*(?:عکس|تصویر|والپیپر|لوگو)/i.test(text)
       || /^(?:generate|create|draw|make|paint)\s+(?:an?\s+)?(?:image|picture|photo|illustration|artwork|wallpaper|logo)\b/i.test(text)
       || /(?:cinematic shot|anamorphic lens|8k resolution|raw photography|volumetric mist|shot on imax|hyper-realistic|close-up.*shot)/i.test(text)
     )
   ) {
     if (overrideText === null) { input.value = ""; input.style.height = "auto"; updateComposerActionOrb(); }
-    return generateAIImage(text);
+    STATE.attachments = [];
+    renderAttachmentsStrip();
+    const cleanImgPrompt = text.replace(/^Generate image:\s*/i, "").trim() || text;
+    return generateAIImage(cleanImgPrompt, currentAttachments);
   }
 
   $("heroState").style.display = "none";
