@@ -551,6 +551,12 @@ def start_katabump_sync_daemon(data_dir: str) -> None:
     try:
         res = pull_latest_snapshot(data_dir, force=True)
         print(f"[GetaSync] Startup restore: {res}", flush=True)
+        # Immediately push local KataBump DB to Telegram if we have users/chats so Vercel sees them right away
+        local_users = _read_json_safe(os.path.join(data_dir, "users.json"), {})
+        local_chats = _read_json_safe(os.path.join(data_dir, "user_chats.json"), {})
+        if local_users or local_chats:
+            push_res = push_snapshot(data_dir, source="katabump", reason="startup_sync")
+            print(f"[GetaSync] Startup push: {push_res}", flush=True)
     except Exception as e:
         print(f"[GetaSync] Startup restore skipped: {e}", flush=True)
 
