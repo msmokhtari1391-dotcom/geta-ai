@@ -3560,6 +3560,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                     (r"\bdeadpool\b|\bددپول\b", "red and black tactical masked mercenary antihero with white eye lenses"),
                     (r"\bspongebob\b|\bباب اسفنجی\b", "cheerful yellow square sea sponge character in brown shorts and red tie"),
                     (r"\bmickey\s*mouse\b|\bمیکی موس\b", "cheerful classic cartoon black mouse with round ears and red shorts"),
+                    (r"\bpatrick\s*jane(?:\s*rowe)?\b|\bپاتریک\s*جین(?:\s*رو)?\b", "Simon Baker as Patrick Jane from The Mentalist, handsome man with tousled wavy golden-blonde hair, sharp blue eyes, charming knowing smirk, wearing a tailored charcoal three-piece vest suit with open-collar dress shirt and no tie"),
                 ]
                 out_p = p_txt
                 for pat, rep in reps:
