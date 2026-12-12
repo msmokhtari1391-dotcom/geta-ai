@@ -1402,6 +1402,30 @@ class GetaHandler(BaseHTTPRequestHandler):
             res = _TG_DB.check_and_send_renew_reminder(DATA_DIR)
             return self._send_json(200, res)
 
+        if path == "/api/code/bundle":
+            import io, zipfile
+            buf = io.BytesIO()
+            include_files = ["app.py", "main.py", "tg_db.py", "requirements.txt", "public/index.html"]
+            bale_dir = os.path.join(BASE_DIR, "bale_bot")
+            if os.path.isdir(bale_dir):
+                for fn in sorted(os.listdir(bale_dir)):
+                    if fn.endswith(".py"):
+                        include_files.append(f"bale_bot/{fn}")
+            with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for rel in include_files:
+                    fp = os.path.join(BASE_DIR, rel)
+                    if os.path.isfile(fp):
+                        zf.write(fp, arcname=rel)
+            raw = buf.getvalue()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", 'attachment; filename="geta_vercel_code.zip"')
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+
         if os.environ.get("VERCEL") and path.startswith("/api/") and _TG_DB is not None and path not in ("/api/market",):
             try:
                 _TG_DB.ensure_fresh_local_db(DATA_DIR)
@@ -2310,9 +2334,22 @@ class GetaHandler(BaseHTTPRequestHandler):
                 "- Output the complete runnable code cleanly inside a fenced ```html (or appropriate language) block with minimal intro text."
             )
 
+        is_cat_mode = any(
+            re.search(r"(عوعوعو|عوعو|میو\s*میو|حالت\s*گربه)", str(m.get("text") or ""), re.IGNORECASE)
+            for m in messages[-12:]
+            if m.get("role") == "user"
+        )
+        cat_mode_rule = ""
+        if is_cat_mode:
+            cat_mode_rule = (
+                "\n\n[GETA CAT MODE ACTIVE — حالت گربه / عوعوعو]:\n"
+                "- کاربر در این چت با «عوعوعو / میو» حالت گربه را فعال کرده است!\n"
+                "- در تمام پیام‌های این چت، کامل مثل یک گربه‌ی باهوش، شیطون و بامزه حرف بزن؛ جملاتت را با صداهای گربه‌ای مثل «میو~ 🐱»، «عوعوعو 🐾»، «خررر...»، «پِرّرّ» ترکیب کن، ولی همچنان سوال یا کار کاربر را واقعی و کامل انجام بده!"
+            )
+
         evil_ctx = None
         if mode_key == "evil":
-            evil_extra = name_rule + creator_lore + creator_vip_rule
+            evil_extra = name_rule + creator_lore + creator_vip_rule + cat_mode_rule
             if extra_live.strip():
                 evil_extra += "\n" + extra_live.strip()
             if is_coding_req:
@@ -2329,7 +2366,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                 f"- قابلیت‌های واقعی تو: تحلیل مستقیم ویدیوهای یوتیوب (تصویر و صدا)، خواندن منابع NotebookLM داخلی (PDF، لینک سایت، یوتیوب، متن)، حل تمرین ریاضی با LaTeX، کدنویسی با Live Code Canvas، ساخت عکس HD، پیکسل‌ساز مستقیم AI Pixel Draw، قیمت لحظه‌ای و نمودار زنده دلار، طلا، سکه و کریپتو، جستجوی وب زنده، ویس فارسی/انگلیسی و شخصیت‌ها/بازی‌ها.\n"
                 f"- قابلیت‌های نسخه دسکتاپ ویندوز گتا (Geta Desktop Suite & Assistant): دستیار صوتی شناور شبیه Dynamic Island (Geta Assistant با بیدارباش «هی گتا / Hey Geta» یا صدای ضبط‌شده کاربر و میانبر Alt+Space، با بخش آفلاین برای باز کردن و بستن برنامه‌ها، خاموش/ری‌استارت/خواب/قفل ویندوز، کنترل ولوم و مدیا، تغییر تم ویجت‌ها، والپیپر و تایمرها حتی بدون اینترنت و بسته‌شدن خودکار پس از ۱۰ ثانیه بی‌کاری)، ۳ نوع ویجت ساعت Liquid Glass در ۳ تم سریالی، ویجت قیمت ارز و طلا در ۴ تم (Bull vs Bear، Breaking Bad سه‌بعدی، Stranger Things و The Mentalist)، ویجت مانیتورینگ سیستم (CPU/RAM/Net)، زمان‌بند والپیپر ۷ روز × ۵ زمان، ابزارهای ویندوز، یادداشت و کلیپ‌بورد و نمایش پسوردهای وای‌فای، همراه با میانبرهای Alt+G (چت گتا) و Alt+D (Desktop Studio).\n"
                 f"- اگر ویدیوی یوتیوب به این پیام پیوست شده، مستقیم خودِ ویدیو (صدا و تصویرش) را تحلیل و خلاصه کن و هرگز نگو «زیرنویس ندارد»."
-                f"{creator_lore}{creator_vip_rule}"
+                f"{creator_lore}{creator_vip_rule}{cat_mode_rule}"
             )
             sys_inst = (
                 body.get("system", "You are Geta AI.")
