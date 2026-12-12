@@ -3456,42 +3456,28 @@ class GetaHandler(BaseHTTPRequestHandler):
                     "Output ONLY ONE rich English image-generation prompt (70-130 words), vivid and concrete, "
                     "with NO markdown, NO intro, and NO copyrighted brand/superhero names."
                 )
-                # Try Gemini Vision first, then Groq Vision
+                # Try active Gemini 3.x Vision models (gemini-3.5-flash / gemini-3-flash-preview / gemini-3.1-flash-lite)
                 active_gem_keys = GEMINI_KEYS if GEMINI_KEYS else ([GEMINI_KEY] if GEMINI_KEY else [])
                 for gk in active_gem_keys[:2]:
-                    try:
-                        v_parts = [{"text": vision_instruction}]
-                        for ri in valid_refs:
-                            v_parts.append({"inlineData": {"mimeType": ri.get("mime", "image/jpeg"), "data": ri["base64"]}})
-                        v_url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gk}"
-                        v_body = {"contents": [{"role": "user", "parts": v_parts}], "generationConfig": {"temperature": 0.4, "maxOutputTokens": 260}}
-                        if _HTTP is not None:
-                            vr = _HTTP.post(v_url, json=v_body, timeout=(6, 20))
-                            if vr.status_code == 200:
-                                vd = vr.json()
-                                cand_txt = (((vd.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text", "").strip()
-                                if len(cand_txt) > 20:
-                                    ref_blueprint = cand_txt
-                                    break
-                    except Exception:
-                        pass
-                if not ref_blueprint and GROQ_KEY:
-                    try:
-                        g_content = [{"type": "text", "text": vision_instruction}]
-                        for ri in valid_refs[:1]:
-                            g_content.append({"type": "image_url", "image_url": {"url": f"data:{ri.get('mime','image/jpeg')};base64,{ri['base64']}"}})
-                        gr = _HTTP.post(
-                            "https://api.groq.com/openai/v1/chat/completions",
-                            headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
-                            json={"model": "meta-llama/llama-4-scout-17b-16e-instruct", "messages": [{"role": "user", "content": g_content}], "max_tokens": 260},
-                            timeout=(6, 20),
-                        )
-                        if gr.status_code == 200:
-                            cand_txt = ((gr.json().get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
-                            if len(cand_txt) > 20:
-                                ref_blueprint = cand_txt
-                    except Exception:
-                        pass
+                    if ref_blueprint:
+                        break
+                    for v_model in ("gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite"):
+                        try:
+                            v_parts = [{"text": vision_instruction}]
+                            for ri in valid_refs:
+                                v_parts.append({"inlineData": {"mimeType": ri.get("mime", "image/jpeg"), "data": ri["base64"]}})
+                            v_url = f"https://generativelanguage.googleapis.com/v1beta/models/{v_model}:generateContent?key={gk}"
+                            v_body = {"contents": [{"role": "user", "parts": v_parts}], "generationConfig": {"temperature": 0.4, "maxOutputTokens": 280}}
+                            if _HTTP is not None:
+                                vr = _HTTP.post(v_url, json=v_body, timeout=(6, 20))
+                                if vr.status_code == 200:
+                                    vd = vr.json()
+                                    cand_txt = (((vd.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text", "").strip()
+                                    if len(cand_txt) > 20:
+                                        ref_blueprint = cand_txt
+                                        break
+                        except Exception:
+                            pass
 
             eng = ref_blueprint if ref_blueprint else enhance_image_prompt(prompt, style=style)
             if style_suffix and style_suffix[:18].lower() not in eng.lower():
