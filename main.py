@@ -1570,27 +1570,25 @@ def _run_podcast_job(jid, email, p):
 
         topic_l = (p["topic"] or "")
         is_multi_voice = bool(re.search(
-            r"(مناظره|مشاجره|مصاحبه|گفت[\s\u200c]*و[\s\u200c]*گو|دیالوگ|داستان|چند\s*(?:صدا|کاراکتر|نفر|وجه)|زن و مرد|دونفره|دو نفره|چالش|مخالفت|موافق|شخصیت|interview|debate|story|dialogue|multi)",
+            r"(مناظره|مشاجره|مصاحبه|گفت[\s\u200c]*و[\s\u200c]*گو|دیالوگ|داستان|چند\s*(?:صدا|ک?اراکتر|نفر|وجه)|زن\s*و\s*مرد|مرد\s*و\s*زن|دونفره|دو\s*نفره|چالش|مخالفت|موافق|شخصیت|ک?اراکتر|interview|debate|story|dialogue|multi)",
             topic_l + " " + p.get("style", ""),
             re.I,
         )) or p.get("style") in ("story", "analysis")
 
         if is_multi_voice:
-            max_turns = 5 if os.environ.get("VERCEL") else 10
+            max_turns = max(6, min(10, minutes * 3))
             system = (
                 "تو «گتا» هستی؛ کارگردان و نویسنده‌ی حرفه‌ای پادکست‌های گفتگومحور، مناظره و داستانی به زبان فارسی.\n"
-                "این پادکست **چندصدا (زن و مرد)** با احساسات واقعی است:\n"
-                "- [Charon] : مجری مردِ گرم، باهوش و مسلط\n"
-                "- [Aoede] : کارشناس/شخصیت زنِ پرانرژی، تیز و احساسی\n"
-                "- [Fenrir] : مهمان/شخصیت مردِ چالشی، رک و پرحرارت\n"
-                "- [Kore] : شخصیت/تحلیل‌گر زنِ عمیق و صمیمی\n\n"
-                "قوانین:\n"
-                f"1. بسته به موضوع (مصاحبه، مناظره، مشاجره یا داستان) از ۲ تا ۴ کاراکتر زن و مرد استفاده کن و دقیقاً خط‌ها را این‌طور بنویس:\n"
-                "   [Charon]: دیالوگ اول...\n"
-                "   [Aoede]: جواب با احساس...\n"
-                f"2. مجموعاً بین ۴ تا {max_turns} نوبتِ گفتگوی پرکشش، واقعی و محاوره‌ای بنویس (حدود {target_words} کلمه).\n"
-                "3. لحن کاملاً طبیعی، انسانی و پراحساس باشد (هیجان، تعجب، خنده یا تردیدِ واقعی در کلمات حس شود؛ مثل مکالمه واقعی دو آدم، نه متن کتابی).\n"
-                "4. فقط برچسب [Voice]: و متن گفتاری خالص بنویس (بدون ستاره، مارک‌داون یا پرانتز اضافی)."
+                "این پادکست **دوصدا/چندصدا (زن و مرد)** با احساسات واقعی است. هر خط حتماً باید با یکی از این برچسب‌ها شروع شود:\n"
+                "- [Aoede]: گوینده یا کاراکتر زن (پرانرژی، احساسی، دقیق)\n"
+                "- [Charon]: گوینده یا کاراکتر مرد (گرم، مسلط، کاریزماتیک)\n"
+                "- [Fenrir]: کاراکتر مرد دوم (در صورت نیاز به نفر سوم؛ تند و چالشی)\n"
+                "- [Kore]: کاراکتر زن دوم (در صورت نیاز به نفر چهارم؛ آرام و صمیمی)\n\n"
+                "قوانین اجباری:\n"
+                "1. هر خط گفتگو را دقیقاً با [Aoede]: یا [Charon]: (و در صورت نیاز [Fenrir]: / [Kore]:) شروع کن تا صدای زن و مرد جدا پخش شود!\n"
+                f"2. بین {max_turns - 1} تا {max_turns} نوبت بنویس و کل متن حدود {target_words} کلمه باشد تا زمان پادکست به {minutes} دقیقه برسد.\n"
+                "3. لحن کاملاً طبیعی، انسانی و پراحساس باشد (تعجب، هیجان، مکث، پرسش‌وپاسخ واقعی).\n"
+                "4. هیچ خطی بدون برچسب [Voice]: ننویس."
             )
         else:
             system = (
@@ -1599,7 +1597,7 @@ def _run_podcast_job(jid, email, p):
                 "قوانین:\n"
                 "1. فقط متن گفتاری خالص بنویس: بدون عنوان، بدون مارک‌داون، بدون ایموجی و بدون پرانتز.\n"
                 f"2. لحن و سبک: {style} — با حس‌و‌حال انسانی و مکث‌های طبیعی.\n"
-                f"3. طول: حدود {target_words} کلمه.\n"
+                f"3. طول: حتماً حدود {target_words} کلمه بنویس تا زمانش حدود {minutes} دقیقه شود.\n"
                 "4. مقدمه‌ی گرم، بخش‌های منظم، و جمع‌بندی کوتاه با خداحافظی."
             )
 
@@ -1608,19 +1606,34 @@ def _run_podcast_job(jid, email, p):
         if not script:
             raise RuntimeError("سناریو خالی بود.")
 
-        # Parse multi-speaker turns if present
+        # Parse multi-speaker turns cleanly (supports [Aoede]: / [Charon]: / Name: / alternating fallback)
         speaker_turns = []
         if is_multi_voice:
-            for line in script.splitlines():
-                m_sp = re.match(r"^\s*\[(Charon|Aoede|Fenrir|Kore|Puck|Zephyr|Leda|Orus)\]\s*[:：]\s*(.+)$", line.strip(), re.I)
+            alt_voices = ["Aoede", "Charon"]
+            alt_idx = 0
+            name_voice_map = {}
+            for raw_line in script.splitlines():
+                ln = raw_line.strip()
+                if not ln:
+                    continue
+                m_sp = re.match(r"^\s*\[(Charon|Aoede|Fenrir|Kore|Puck|Zephyr|Leda|Orus)\]\s*[:：]\s*(.+)$", ln, re.I)
                 if m_sp:
                     sp_v = m_sp.group(1).capitalize()
                     sp_t = m_sp.group(2).strip()
-                    if sp_t:
-                        if speaker_turns and speaker_turns[-1][0] == sp_v and len(speaker_turns[-1][1]) < 450:
-                            speaker_turns[-1] = (sp_v, speaker_turns[-1][1] + " " + sp_t)
-                        else:
-                            speaker_turns.append((sp_v, sp_t))
+                else:
+                    m_named = re.match(r"^\s*([^\s:：]{2,20})\s*[:：]\s*(.+)$", ln)
+                    if m_named:
+                        sp_name = m_named.group(1).strip()
+                        sp_t = m_named.group(2).strip()
+                        if sp_name not in name_voice_map:
+                            name_voice_map[sp_name] = alt_voices[len(name_voice_map) % len(alt_voices)]
+                        sp_v = name_voice_map[sp_name]
+                    else:
+                        sp_v = alt_voices[alt_idx % len(alt_voices)]
+                        sp_t = ln
+                        alt_idx += 1
+                if sp_t:
+                    speaker_turns.append((sp_v, sp_t))
 
         if speaker_turns:
             synth_items = speaker_turns
@@ -2691,10 +2704,13 @@ class GetaHandler(BaseHTTPRequestHandler):
             if att_texts:
                 topic_in = f"{last_user_txt}\n\nمحتوای فایل‌های پیوست‌شده:\n" + "\n\n".join(att_texts)
             pod_jid = "pod_" + secrets.token_hex(8)
+            m_dur = re.search(r"(\d+)\s*دقیقه", last_user_txt)
+            req_mins = int(m_dur.group(1)) if m_dur else (2 if os.environ.get("VERCEL") else 3)
+            req_mins = max(1, min(5 if os.environ.get("VERCEL") else 10, req_mins))
             pod_params = {
                 "book_ids": [str(b).strip() for b in (body.get("book_ids") or []) if str(b).strip()][:10],
                 "topic": topic_in[:12000],
-                "minutes": 1 if os.environ.get("VERCEL") else 2,
+                "minutes": req_mins,
                 "style": "friendly",
                 "voice": (u or {}).get("voice_name") or "Charon",
                 "title": (last_user_txt[:70] or "پادکست گتا").strip(),
