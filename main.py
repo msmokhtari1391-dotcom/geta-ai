@@ -1460,7 +1460,7 @@ def _podcast_tts_pcm(chunk, voice):
             hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
             url = _gemini_endpoint_urls(PODCAST_TTS_MODEL, "generateContent", sse=False, api_key=g_key)[0]
             req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=hdrs, method="POST")
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=45) as resp:
                 d = json.loads(resp.read().decode("utf-8"))
             parts = (d.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
             for pt in parts:
@@ -1572,20 +1572,24 @@ def _run_podcast_job(jid, email, p):
         if not script:
             raise RuntimeError("سناریو خالی بود.")
 
-        chunks = _podcast_chunks(script)
+        chunks = _podcast_chunks(script, max_len=700)
         _podcast_set(jid, stage="voice", progress=20, total_chunks=len(chunks), done_chunks=0)
         pcm_parts, sr_final = [], 24000
-        gemini_ok = not bool(os.environ.get("VERCEL"))  # On Vercel use ultra-fast Edge Neural MP3 directly so serverless never times out
-        if gemini_ok:
-            try:
-                for i, ch in enumerate(chunks):
-                    raw, sr = _podcast_tts_pcm(ch, p["voice"])
-                    pcm_parts.append(raw)
-                    sr_final = sr or sr_final
-                    _podcast_set(jid, progress=20 + int(72 * (i + 1) / len(chunks)), done_chunks=i + 1)
-            except Exception as gem_tts_err:
-                print("[Geta Podcast] Falling back to Edge Neural MP3 TTS:", gem_tts_err, flush=True)
-                gemini_ok = False
+        gemini_ok = True
+        try:
+            # Synthesize chunks in parallel across available Gemini keys for maximum speed & natural human voice
+            def _synth_idx(item):
+                idx, ch = item
+                return _podcast_tts_pcm(ch, p["voice"])
+
+            results = list(_BG_POOL.map(_synth_idx, list(enumerate(chunks))))
+            for idx, (raw, sr) in enumerate(results):
+                pcm_parts.append(raw)
+                sr_final = sr or sr_final
+                _podcast_set(jid, progress=20 + int(72 * (idx + 1) / len(chunks)), done_chunks=idx + 1)
+        except Exception as gem_tts_err:
+            print("[Geta Podcast] Falling back to Edge Neural MP3 TTS:", gem_tts_err, flush=True)
+            gemini_ok = False
 
         _podcast_set(jid, stage="encode", progress=95)
         if gemini_ok and pcm_parts:
@@ -2612,7 +2616,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             pod_params = {
                 "book_ids": [str(b).strip() for b in (body.get("book_ids") or []) if str(b).strip()][:10],
                 "topic": topic_in[:12000],
-                "minutes": 2,
+                "minutes": 1 if os.environ.get("VERCEL") else 2,
                 "style": "friendly",
                 "voice": (u or {}).get("voice_name") or "Charon",
                 "title": (last_user_txt[:70] or "پادکست گتا").strip(),
