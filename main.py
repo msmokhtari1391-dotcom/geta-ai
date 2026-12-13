@@ -1370,9 +1370,10 @@ def _podcast_harakat_ratio(text):
     return len(_PODCAST_HARAKAT_RE.findall(text)) / letters
 
 
-def _podcast_clean_script(text):
+def _podcast_clean_script(text, keep_speakers=False):
     t = re.sub(r"[*_`#>]+", "", text or "")
-    t = re.sub(r"\([^)]*\)", "", t)
+    if not keep_speakers:
+        t = re.sub(r"\([^)]*\)", "", t)
     t = re.sub(r"\n{3,}", "\n\n", t)
     return t.strip()
 
@@ -1443,12 +1444,16 @@ def _podcast_chunks(text, max_len=550):
     return chunks
 
 
-def _podcast_tts_pcm(chunk, voice):
+def _podcast_tts_pcm(chunk, voice, emotion_hint=""):
     spoken = re.sub(r"گتا(?![\u064B-\u065F])", "گِتا", chunk)
-    prompt = "Read aloud verbatim:\n\n" + spoken
+    cue = f"Speak with {emotion_hint}, natural human Persian pacing and real emotion. " if emotion_hint else "Speak with natural, expressive human Persian pacing and real emotion. "
+    prompt = f"{cue}Read aloud verbatim:\n\n{spoken}"
     last_err = "no key"
     keys = GEMINI_KEYS or ([GEMINI_KEY] if GEMINI_KEY else [])
-    for g_key in keys[:2]:
+    # Rotate key order slightly based on voice so parallel speakers hit different keys cleanly
+    start_idx = sum(ord(c) for c in (voice or "")) % max(1, len(keys))
+    ordered_keys = keys[start_idx:] + keys[:start_idx]
+    for g_key in ordered_keys[:2]:
         try:
             payload = {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -1556,37 +1561,82 @@ def _run_podcast_job(jid, email, p):
         if not source and not p["topic"]:
             raise RuntimeError("منبع معتبری پیدا نشد.")
         minutes = p["minutes"]
-        target_words = minutes * 120
+        target_words = minutes * 125
         style = PODCAST_STYLES.get(p["style"], PODCAST_STYLES["friendly"])
-        system = (
-            "تو «گتا» هستی؛ یک نویسنده‌ی پادکست حرفه‌ای، خلاق و باهوش به زبان فارسی.\n"
-            "وظیفه: از روی منابعی که کاربر داده (و موضوع) یک سناریوی پادکست روان و گفتاری بنویس.\n"
-            "قوانین:\n"
-            "1. فقط متن گفتاری خالص بنویس: بدون عنوان، بدون مارک‌داون، بدون ایموجی و بدون پرانتز.\n"
-            f"2. لحن و سبک: {style}.\n"
-            f"3. طول: حدود {target_words} کلمه.\n"
-            "4. مقدمه‌ی گرم، بخش‌های منظم، و جمع‌بندی کوتاه با خداحافظی."
-        )
+
+        topic_l = (p["topic"] or "")
+        is_multi_voice = bool(re.search(
+            r"(مناظره|مشاجره|مصاحبه|گفت[\s\u200c]*و[\s\u200c]*گو|دیالوگ|داستان|چند\s*(?:صدا|کاراکتر|نفر|وجه)|زن و مرد|دونفره|دو نفره|چالش|مخالفت|موافق|شخصیت|interview|debate|story|dialogue|multi)",
+            topic_l + " " + p.get("style", ""),
+            re.I,
+        )) or p.get("style") in ("story", "analysis")
+
+        if is_multi_voice:
+            max_turns = 5 if os.environ.get("VERCEL") else 10
+            system = (
+                "تو «گتا» هستی؛ کارگردان و نویسنده‌ی حرفه‌ای پادکست‌های گفتگومحور، مناظره و داستانی به زبان فارسی.\n"
+                "این پادکست **چندصدا (زن و مرد)** با احساسات واقعی است:\n"
+                "- [Charon] : مجری مردِ گرم، باهوش و مسلط\n"
+                "- [Aoede] : کارشناس/شخصیت زنِ پرانرژی، تیز و احساسی\n"
+                "- [Fenrir] : مهمان/شخصیت مردِ چالشی، رک و پرحرارت\n"
+                "- [Kore] : شخصیت/تحلیل‌گر زنِ عمیق و صمیمی\n\n"
+                "قوانین:\n"
+                f"1. بسته به موضوع (مصاحبه، مناظره، مشاجره یا داستان) از ۲ تا ۴ کاراکتر زن و مرد استفاده کن و دقیقاً خط‌ها را این‌طور بنویس:\n"
+                "   [Charon]: دیالوگ اول...\n"
+                "   [Aoede]: جواب با احساس...\n"
+                f"2. مجموعاً بین ۴ تا {max_turns} نوبتِ گفتگوی پرکشش، واقعی و محاوره‌ای بنویس (حدود {target_words} کلمه).\n"
+                "3. لحن کاملاً طبیعی، انسانی و پراحساس باشد (هیجان، تعجب، خنده یا تردیدِ واقعی در کلمات حس شود؛ مثل مکالمه واقعی دو آدم، نه متن کتابی).\n"
+                "4. فقط برچسب [Voice]: و متن گفتاری خالص بنویس (بدون ستاره، مارک‌داون یا پرانتز اضافی)."
+            )
+        else:
+            system = (
+                "تو «گتا» هستی؛ یک نویسنده‌ی پادکست حرفه‌ای، خلاق و باهوش به زبان فارسی.\n"
+                "وظیفه: از روی منابعی که کاربر داده (و موضوع) یک سناریوی پادکست کاملاً طبیعی، گرم و گفتاری بنویس.\n"
+                "قوانین:\n"
+                "1. فقط متن گفتاری خالص بنویس: بدون عنوان، بدون مارک‌داون، بدون ایموجی و بدون پرانتز.\n"
+                f"2. لحن و سبک: {style} — با حس‌و‌حال انسانی و مکث‌های طبیعی.\n"
+                f"3. طول: حدود {target_words} کلمه.\n"
+                "4. مقدمه‌ی گرم، بخش‌های منظم، و جمع‌بندی کوتاه با خداحافظی."
+            )
+
         user = f"موضوع: {p['topic'] or '(بر اساس منابع)'}\n\n{source or ''}\n\nحالا سناریوی پادکست را بنویس."
-        script = _podcast_clean_script(_podcast_gemini_text(system, user, PODCAST_TEXT_MODELS))
+        script = _podcast_clean_script(_podcast_gemini_text(system, user, PODCAST_TEXT_MODELS), keep_speakers=is_multi_voice)
         if not script:
             raise RuntimeError("سناریو خالی بود.")
 
-        chunks = _podcast_chunks(script, max_len=700)
-        _podcast_set(jid, stage="voice", progress=20, total_chunks=len(chunks), done_chunks=0)
+        # Parse multi-speaker turns if present
+        speaker_turns = []
+        if is_multi_voice:
+            for line in script.splitlines():
+                m_sp = re.match(r"^\s*\[(Charon|Aoede|Fenrir|Kore|Puck|Zephyr|Leda|Orus)\]\s*[:：]\s*(.+)$", line.strip(), re.I)
+                if m_sp:
+                    sp_v = m_sp.group(1).capitalize()
+                    sp_t = m_sp.group(2).strip()
+                    if sp_t:
+                        if speaker_turns and speaker_turns[-1][0] == sp_v and len(speaker_turns[-1][1]) < 450:
+                            speaker_turns[-1] = (sp_v, speaker_turns[-1][1] + " " + sp_t)
+                        else:
+                            speaker_turns.append((sp_v, sp_t))
+
+        if speaker_turns:
+            synth_items = speaker_turns
+        else:
+            synth_items = [(p["voice"], ch) for ch in _podcast_chunks(script, max_len=700)]
+
+        _podcast_set(jid, stage="voice", progress=20, total_chunks=len(synth_items), done_chunks=0)
         pcm_parts, sr_final = [], 24000
         gemini_ok = True
         try:
-            # Synthesize chunks in parallel across available Gemini keys for maximum speed & natural human voice
-            def _synth_idx(item):
-                idx, ch = item
-                return _podcast_tts_pcm(ch, p["voice"])
+            def _synth_item(item):
+                idx, (v_name, ch_txt) = item
+                hint = "expressive conversational emotion" if speaker_turns else "warm engaging storytelling"
+                return _podcast_tts_pcm(ch_txt, v_name, emotion_hint=hint)
 
-            results = list(_BG_POOL.map(_synth_idx, list(enumerate(chunks))))
+            results = list(_BG_POOL.map(_synth_item, list(enumerate(synth_items))))
             for idx, (raw, sr) in enumerate(results):
                 pcm_parts.append(raw)
                 sr_final = sr or sr_final
-                _podcast_set(jid, progress=20 + int(72 * (idx + 1) / len(chunks)), done_chunks=idx + 1)
+                _podcast_set(jid, progress=20 + int(72 * (idx + 1) / len(synth_items)), done_chunks=idx + 1)
         except Exception as gem_tts_err:
             print("[Geta Podcast] Falling back to Edge Neural MP3 TTS:", gem_tts_err, flush=True)
             gemini_ok = False
