@@ -3490,7 +3490,10 @@ function saveSessions() {
     messages: (s.messages || []).slice(-60).map(m => ({
       role: m.role,
       text: m.text,
-      imageGenUrl: (m.imageGenUrl && !m.imageGenUrl.startsWith("data:")) ? m.imageGenUrl : null,
+      imageGenUrl: (m.imageGenUrl && m.imageGenUrl.length < 2200000) ? m.imageGenUrl : null,
+      audioUrl: (m.audioUrl && m.audioUrl.length < 2200000) ? m.audioUrl : null,
+      audioExt: m.audioExt || null,
+      audioTitle: m.audioTitle || null,
       marketChart: m.marketChart || null,
       elapsedSec: m.elapsedSec || null,
       attachments: (m.attachments || []).map(a => ({ name: a.name, type: a.type }))
@@ -4793,6 +4796,7 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
   let lastRender = 0;
   let capturedMarketChart = null;
   let capturedImageUrl = null;
+  let capturedAudio = null;
 
   const onToken = (fullSoFar) => {
     streamedText = fullSoFar;
@@ -4826,13 +4830,16 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
   const onImageUrl = (imgUrl) => {
     capturedImageUrl = imgUrl;
   };
+  const onAudio = (audObj) => {
+    capturedAudio = audObj;
+  };
 
   const activeSid = STATE.isTemporary ? null : STATE.currentSessionId;
   const jobId = "job_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
   if (activeSid) setPendingJob(activeSid, jobId);
 
   try {
-    const replyText = await callAIWithFailover(messagesArr, latestAttachments, onToken, false, onStatus, onMarketChart, jobId, activeSid, onImageUrl);
+    const replyText = await callAIWithFailover(messagesArr, latestAttachments, onToken, false, onStatus, onMarketChart, jobId, activeSid, onImageUrl, onAudio);
     if (activeSid) setPendingJob(activeSid, null);
     const finalOut = (replyText || streamedText || "").trim();
     const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
@@ -4841,7 +4848,8 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
       text: finalOut,
       elapsedSec,
       ...(capturedMarketChart ? { marketChart: capturedMarketChart } : {}),
-      ...(capturedImageUrl ? { imageGenUrl: capturedImageUrl } : {})
+      ...(capturedImageUrl ? { imageGenUrl: capturedImageUrl } : {}),
+      ...(capturedAudio ? { audioUrl: capturedAudio.url, audioExt: capturedAudio.ext, audioTitle: capturedAudio.title } : {})
     };
     messagesArr.push(msgObj);
     if (STATE.isTemporary || STATE.currentSessionId === activeSid) {
@@ -4882,7 +4890,7 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
   }
 }
 
-async function callAIWithFailover(messagesHistory, latestAttachments, onToken = null, forceFast = false, onStatus = null, onMarketChart = null, jobId = null, chatId = null, onImageUrl = null) {
+async function callAIWithFailover(messagesHistory, latestAttachments, onToken = null, forceFast = false, onStatus = null, onMarketChart = null, jobId = null, chatId = null, onImageUrl = null, onAudio = null) {
   const modeKey = STATE.activeGame || STATE.persona;
   let sysInstruction = (PERSONA_PROMPTS[modeKey] || PERSONA_PROMPTS.normal).replace("{TIER}", STATE.tier);
   if (STATE.workTab === "task" && !forceFast) {
@@ -4947,6 +4955,7 @@ async function callAIWithFailover(messagesHistory, latestAttachments, onToken = 
         if (ev.status && onStatus) onStatus(ev.status);
         if (ev.market_chart && onMarketChart) onMarketChart(ev.market_chart);
         if (ev.image_url && onImageUrl) onImageUrl(ev.image_url);
+        if (ev.audio_url && onAudio) onAudio({ url: ev.audio_url, ext: ev.audio_ext || "mp3", title: ev.audio_title || "پادکست گتا" });
         if (ev.delta) {
           full += ev.delta;
           if (onToken) onToken(full);
@@ -5132,6 +5141,19 @@ function buildAssistantHTML(rawText, isLoading, imageGenUrl = null, msgIdx = nul
       </div>`;
   }
 
+  let audioHtml = "";
+  if (msgObj && msgObj.audioUrl) {
+    const aExt = msgObj.audioExt || "mp3";
+    audioHtml = `
+      <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(138,180,248,0.28);border-radius:16px;padding:12px 14px;margin-top:10px;display:flex;flex-direction:column;gap:8px;direction:rtl;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <strong style="font-size:13px;color:#8ab4f8;">🎙 ${escapeHtml(msgObj.audioTitle || "پادکست گتا")}</strong>
+          <a href="${msgObj.audioUrl}" download="geta-podcast.${aExt}" style="font-size:12px;color:#81c995;text-decoration:none;font-weight:600;">⬇ دانلود ${aExt.toUpperCase()}</a>
+        </div>
+        <audio controls preload="metadata" src="${msgObj.audioUrl}" style="width:100%;height:38px;"></audio>
+      </div>`;
+  }
+
   return `
     <div class="assistant-wrap">
       <div class="gemini-star-icon ${isLoading ? 'spinning' : ''}">
@@ -5140,7 +5162,7 @@ function buildAssistantHTML(rawText, isLoading, imageGenUrl = null, msgIdx = nul
         </svg>
       </div>
       <div style="flex:1;min-width:0;">
-        <div class="assistant-content" dir="${dir}">${formatted}${imgHtml}${marketChartHtml}</div>
+        <div class="assistant-content" dir="${dir}">${formatted}${audioHtml}${imgHtml}${marketChartHtml}</div>
         ${quickRepliesHtml}
         <div class="msg-actions">
           <button class="mini-action-btn" title="Good response" onclick="this.style.color='#81c995'">

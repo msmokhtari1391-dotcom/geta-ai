@@ -2598,6 +2598,44 @@ class GetaHandler(BaseHTTPRequestHandler):
         def keepalive():
             pass
 
+        # Smart server-side Podcast MP3 generation when user asks for a podcast directly in chat!
+        if mode_key != "evil" and self._detect_podcast_intent(last_user_txt):
+            emit({"status": "🎙 در حال نوشتن سناریو و ساخت فایل صوتی MP3 پادکست..."})
+            att_texts = []
+            for a in (messages[-1].get("attachments") or []) if messages else []:
+                if isinstance(a, dict) and a.get("textContent"):
+                    att_texts.append(f"[{a.get('name', 'source')}]:\n{a['textContent'][:8000]}")
+            topic_in = last_user_txt
+            if att_texts:
+                topic_in = f"{last_user_txt}\n\nمحتوای فایل‌های پیوست‌شده:\n" + "\n\n".join(att_texts)
+            pod_jid = "pod_" + secrets.token_hex(8)
+            pod_params = {
+                "book_ids": [str(b).strip() for b in (body.get("book_ids") or []) if str(b).strip()][:10],
+                "topic": topic_in[:12000],
+                "minutes": 2,
+                "style": "friendly",
+                "voice": (u or {}).get("voice_name") or "Charon",
+                "title": (last_user_txt[:70] or "پادکست گتا").strip(),
+            }
+            with _PODCAST_LOCK:
+                _PODCAST_JOBS[pod_jid] = {"email": email, "status": "running", "stage": "start", "progress": 0, "title": pod_params["title"], "started": time.time()}
+            _run_podcast_job(pod_jid, email, pod_params)
+            with _PODCAST_LOCK:
+                pod_job = dict(_PODCAST_JOBS.get(pod_jid) or {})
+            if pod_job.get("status") == "done" and pod_job.get("url"):
+                reply_txt = f"🎙 **{pod_job.get('title', 'پادکست گتا')}**\n\n{pod_job.get('script', '')}"
+                emit({"audio_url": pod_job["url"], "audio_ext": pod_job.get("ext", "mp3"), "audio_title": pod_job.get("title", "پادکست گتا"), "delta": reply_txt})
+                emit({"done": True})
+            else:
+                emit({"error": pod_job.get("error") or "ساخت پادکست ناموفق بود."})
+            try:
+                for ev in job_rec["events"]:
+                    self.wfile.write(f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+            except Exception:
+                pass
+            return
+
         # Smart server-side Image Generation / Reference Edit detection (works even on cached clients!)
         last_atts = (messages[-1].get("attachments") or []) if messages else []
         ref_imgs = [
@@ -3758,6 +3796,20 @@ class GetaHandler(BaseHTTPRequestHandler):
         return self._send_json(503, {"ok": False, "error": "TTS unavailable right now"})
 
     # ---------- SERVER-SIDE HD PHOTOREALISTIC IMAGE GENERATION & REFERENCE EDITING ----------
+    def _detect_podcast_intent(self, text_in):
+        t = (text_in or "").strip()
+        if not t or len(t) > 1500:
+            return False
+        if re.search(r"(کد|اسکریپت|پایتون|html|css|چطوری|چجوری|how to|code|script)", t, re.I):
+            return False
+        if re.search(r"(?:پادکست|ویس\s*پادکست|فایل\s*صوتی\s*پادکست).*(?:بساز|درست کن|تولید کن|بده|بگو|بزن|آماده کن|بخوان)", t, re.I):
+            return True
+        if re.search(r"(?:بساز|درست کن|تولید کن|بده).*(?:پادکست)", t, re.I):
+            return True
+        if re.search(r"^(?:generate|create|make)\s+(?:a\s+)?podcast\b", t, re.I):
+            return True
+        return False
+
     def _detect_image_intent(self, text_in, has_ref_image=False):
         t = (text_in or "").strip()
         if not t or len(t) > 1500:

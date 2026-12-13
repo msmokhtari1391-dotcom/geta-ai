@@ -200,7 +200,10 @@ def _get_fresh_reply(cid, rep):
     merged = dict(rep)
     cm = cached.get("m") or {}
     for k, v in cm.items():
-        if v is not None and (k not in merged or k in ("text", "caption", "photo", "animation", "sticker", "video", "video_note", "document", "voice", "audio")):
+        if k in ("text", "caption"):
+            if _strip_invisible(v) and not _is_placeholder_text(v):
+                merged[k] = v
+        elif v is not None and (k not in merged or k in ("photo", "animation", "sticker", "video", "video_note", "document", "voice", "audio")):
             merged[k] = v
     if cached.get("text") and not _strip_invisible(merged.get("text") or merged.get("caption") or ""):
         merged["text"] = cached["text"]
@@ -457,7 +460,9 @@ def _schedule_roast_target(c, cid, mid, user, rep, text, is_edit=False, msg_obj=
             entry["has_media"] = entry.get("has_media") or has_m
         ver = entry["ver"]
 
-    if is_ph:
+    if os.environ.get("VERCEL"):
+        wait_sec = 0
+    elif is_ph:
         wait_sec = _ROAST_PLACEHOLDER_WAIT
     elif entry.get("has_media"):
         wait_sec = _ROAST_MEDIA_DEBOUNCE_SEC
@@ -493,7 +498,10 @@ def _schedule_roast_target(c, cid, mid, user, rep, text, is_edit=False, msg_obj=
             traceback.print_exc()
             print(f"[TG-TARGET] worker error mid={mid}: {e}", flush=True)
 
-    threading.Thread(target=_worker, daemon=True).start()
+    if os.environ.get("VERCEL"):
+        _worker()
+    else:
+        threading.Thread(target=_worker, daemon=True).start()
 
 
 def _roast_target_reply(c, cid, mid, user, rep, text, custom_instruction=None, is_roast=None):
@@ -1904,9 +1912,20 @@ def process_webhook_update(u):
         BOT_ID = 9049705745
     if not BOT_USERNAME:
         BOT_USERNAME = "realgetabot"
+    data_dir = os.environ.get("DATA_DIR", "/tmp/geta_data")
+    try:
+        import tg_db
+        tg_db.ensure_fresh_local_db(data_dir, max_age_sec=30)
+    except Exception:
+        pass
+    before_dump = json.dumps(DB, ensure_ascii=False, sort_keys=True)
     handle(u)
     try:
         save_db()
+        after_dump = json.dumps(DB, ensure_ascii=False, sort_keys=True)
+        if after_dump != before_dump:
+            import tg_db
+            tg_db.push_snapshot(data_dir, source="vercel_tg", reason="tg_db_update")
     except Exception:
         pass
 
