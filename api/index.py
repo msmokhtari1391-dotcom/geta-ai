@@ -11,6 +11,7 @@ import sys
 
 # Must be set BEFORE importing web_auth_bridge or main
 os.environ["DATA_DIR"] = "/tmp/geta_data"
+os.environ["TG_DB_FILE"] = "/tmp/geta_data/data_tg.json"
 os.environ["VERCEL"] = "1"
 os.environ["DISABLE_TUNNEL"] = "1"
 os.environ["DISABLE_BALE_BOT"] = "1"
@@ -38,18 +39,21 @@ _MUTATING_PATHS = (
 
 class handler(_geta_main.GetaHandler):
     def do_GET(self):
-        try:
-            _tg_db.ensure_fresh_local_db(_geta_main.DATA_DIR, max_age_sec=15)
-        except Exception:
-            pass
+        path = self.path.split("?", 1)[0]
+        if path in ("/api/auth/me", "/api/sessions", "/api/books", "/api/auth/bale/status"):
+            try:
+                _tg_db.ensure_fresh_local_db(_geta_main.DATA_DIR, max_age_sec=60)
+            except Exception:
+                pass
         return super().do_GET()
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
-        try:
-            _tg_db.ensure_fresh_local_db(_geta_main.DATA_DIR, max_age_sec=15)
-        except Exception:
-            pass
+        if path not in ("/api/market", "/api/tts", "/api/image", "/api/pixel_draw"):
+            try:
+                _tg_db.ensure_fresh_local_db(_geta_main.DATA_DIR, max_age_sec=60)
+            except Exception:
+                pass
         res = super().do_POST()
         if any(path.startswith(p) for p in _MUTATING_PATHS):
             try:

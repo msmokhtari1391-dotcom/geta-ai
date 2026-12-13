@@ -54,8 +54,7 @@ def chat_data(cid):
         if cid not in DB:
             DB[cid] = {"mode": "normal", "owner": None, "rules": []}
         c = DB[cid]
-        c.setdefault("honor", True)
-        c["honor"] = True  # فحش ناموسی همیشه آزاد؛ دستور «ناموس نده» دیگر اثر ندارد
+        c.setdefault("honor", True)       # روشن/خاموش شدن فحش ناموسی با دستور کاربر
         c.setdefault("search", True)      # جواب سوال‌ها با سرچ گوگل
         c.setdefault("spice", "fun")      # تندی بازی‌ها
         c.setdefault("players", {})       # پروفایل علاقه‌مندی اعضا

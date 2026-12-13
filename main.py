@@ -147,7 +147,10 @@ def _mark_provider_failed(key, err_obj=None):
     _PROVIDER_COOLDOWN[key] = time.time() + dur
 
 def _save_media_bytes(img_bytes, ctype="image/png"):
-    ext = "png" if "png" in (ctype or "").lower() else ("webp" if "webp" in (ctype or "").lower() else "jpg")
+    clean_ct = (ctype or "image/png").split(";")[0].strip()
+    if os.environ.get("VERCEL"):
+        return f"data:{clean_ct};base64," + base64.b64encode(img_bytes).decode("ascii")
+    ext = "png" if "png" in clean_ct.lower() else ("webp" if "webp" in clean_ct.lower() else "jpg")
     fname = f"img_{int(time.time())}_{secrets.token_hex(4)}.{ext}"
     fpath = os.path.join(MEDIA_DIR, fname)
     with open(fpath, "wb") as f:
@@ -1699,6 +1702,19 @@ class GetaHandler(BaseHTTPRequestHandler):
             res = _TG_DB.check_and_send_renew_reminder(DATA_DIR)
             return self._send_json(200, res)
 
+        if path == "/api/tg/realgetabot":
+            qs = self.path.split("?", 1)[1] if "?" in self.path else ""
+            if "action=set_webhook" in qs:
+                try:
+                    from telegram_bot.tg import call as _tg_bot_call
+                    host = self.headers.get("Host") or "ai-geta.vercel.app"
+                    wh_url = f"https://{host}/api/tg/realgetabot"
+                    r = _tg_bot_call("setWebhook", url=wh_url, allowed_updates=["message", "edited_message", "callback_query"])
+                    return self._send_json(200, {"ok": bool((r or {}).get("ok")), "webhook": wh_url, "telegram": r})
+                except Exception as e:
+                    return self._send_json(500, {"ok": False, "error": str(e)})
+            return self._send_json(200, {"ok": True, "bot": "@realgetabot", "env": "vercel" if os.environ.get("VERCEL") else "katabump"})
+
         if path == "/api/code/version":
             h = hashlib.sha256()
             for rel in ("app.py", "main.py", "tg_db.py", "public/index.html"):
@@ -1866,6 +1882,15 @@ class GetaHandler(BaseHTTPRequestHandler):
             res = _TG_DB.handle_telegram_update(body, DATA_DIR)
             return self._send_json(200, res)
 
+        if path == "/api/tg/realgetabot":
+            try:
+                from telegram_bot import geta_bot as _tg_real
+                _tg_real.process_webhook_update(body)
+                return self._send_json(200, {"ok": True})
+            except Exception as e:
+                print("[Geta] realgetabot webhook err:", e, flush=True)
+                return self._send_json(200, {"ok": False, "error": str(e)})
+
         if os.environ.get("VERCEL") and path.startswith("/api/") and _TG_DB is not None:
             try:
                 _TG_DB.ensure_fresh_local_db(DATA_DIR)
@@ -1892,7 +1917,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                 return self._send_json(401, {"ok": False, "error": "Incorrect username or password."})
             token = secrets.token_hex(24)
             u.setdefault("tokens", []).append(token)
-            u["tokens"] = u["tokens"][-10:]
+            u["tokens"] = u["tokens"][-25:]
             users[acc_key] = u
             _write_json(USERS_FILE, users)
             return self._send_json(200, {"ok": True, "token": token, "user": sanitize_user(acc_key, u)})
@@ -4298,6 +4323,24 @@ def _launch_telegram_bot_bg():
     def _runner():
         import traceback
         while True:
+            # Prefer running @realgetabot on Vercel when Vercel is healthy & not older than local code!
+            try:
+                import requests as _rq
+                vr = _rq.get("https://ai-geta.vercel.app/api/tg/realgetabot?ping=1", timeout=6)
+                vv = _rq.get("https://ai-geta.vercel.app/api/code/version", timeout=6)
+                if vr.ok and (vr.json() or {}).get("ok") and vv.ok:
+                    h = hashlib.sha256()
+                    for rel in ("app.py", "main.py", "tg_db.py", "public/index.html"):
+                        fp = os.path.join(BASE_DIR, rel)
+                        if os.path.isfile(fp):
+                            h.update(open(fp, "rb").read())
+                    local_ver = h.hexdigest()[:16]
+                    vercel_ver = (vv.json() or {}).get("version")
+                    if vercel_ver == local_ver:
+                        time.sleep(60)
+                        continue
+            except Exception:
+                pass
             try:
                 from telegram_bot import geta_bot as tg_geta_bot
                 tg_geta_bot.start_bot(register_signals=False)

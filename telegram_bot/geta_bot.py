@@ -545,7 +545,7 @@ def _roast_target_reply(c, cid, mid, user, rep, text, custom_instruction=None, i
             target_name,
             text,
             cid,
-            True,
+            bool(c.get("honor", True)),
             history=list(conv)[-8:],
             context=context,
             uid=user.get("id"),
@@ -1315,14 +1315,14 @@ def on_message(m):
     replied_me = bool(rep) and (rep.get("from") or {}).get("id") == BOT_ID
     context = _extract_raw_text(rep) if replied_me else None
     norm_text = _INVISIBLE_RE.sub("", text).replace("ي", "ی").replace("ك", "ک")
-    clean_start = norm_text.lstrip(" \t\n،,:!؟?.…؛-_*~»«\"'")
+    clean_start = norm_text.lstrip(" \t\n\u200c،,:!؟?.…؛-_*~»«\"'")
     bot_un_pat = ("@" + re.escape(BOT_USERNAME)) if BOT_USERNAME else ""
     mention_called = bool(bot_un_pat and re.search(bot_un_pat, text, re.I))
-    start_fa_m = re.match(r"^گتا+(?=$|[\s،,:!؟?.…؛\-_])", clean_start)
-    start_en_m = re.match(r"^geta(?=$|[\s،,:!؟?.…؛\-_])", clean_start, re.I)
+    start_fa_m = re.match(r"^گتا+(?=$|[\s\u200c،,:!؟?.…؛\-_])", clean_start)
+    start_en_m = re.match(r"^geta(?=$|[\s\u200c،,:!؟?.…؛\-_])", clean_start, re.I)
     start_called = bool(start_fa_m or start_en_m or clean_start.startswith(NAME))
-    # همچنین اگه گفت «سلام گتا» یا «هی گتا» یا «ببین گتا» (اول یا وسط پیام)
-    inline_m = re.search(r"(?:^|[\s،,:!؟?.…])گتا+(?:$|[\s،,:!؟?.…])", clean_start)
+    # همچنین اگه گفت «سلام گتا» یا «هی گتا» یا «hey geta» (اول، وسط یا آخر پیام)
+    inline_m = re.search(r"(?:^|[\s\u200c،,:!؟?.…])(?:گتا+|geta)(?:$|[\s\u200c،,:!؟?.…])", clean_start, re.I)
     is_pv = chat.get("type") == "private"
     called = start_called or mention_called or bool(inline_m) or is_pv
     # «پاتریک ...» بدون «گتا» هم کار می‌کنه
@@ -1496,7 +1496,21 @@ def on_message(m):
         return send(cid, f"حله {cn}، کل‌کل رو بستم و ولش کردم 😏 هر وقت دوباره خواستی فقط روش ریپلای کن بگو «گتا دهنشو سرویس کن».", reply_to=mid)
 
     name = owner_call_name() if owner else G.uname(user)
-    conv = CONV.setdefault(str(cid), deque(maxlen=12))
+    conv = CONV.setdefault(str(cid), deque(maxlen=16))
+    # حافظه‌ی زنده‌ی بحث گروه (Agent Mode Always-On): آخرین پیام‌های گروه همیشه توی کانتکست هست تا بحث رو بفهمه
+    group_ctx_lines = []
+    with _MSG_CACHE_LOCK:
+        for (mc_cid, _), cm in list(MSG_CACHE.items())[-30:]:
+            if mc_cid == str(cid) and cm.get("text"):
+                who_cm = cm.get("name") or "کاربر"
+                group_ctx_lines.append(f"- {who_cm}: {cm['text'][:180]}")
+    group_ctx_block = ""
+    if group_ctx_lines:
+        group_ctx_block = (
+            "[حافظه زنده و موضوع بحث الانِ گروه (Agent Mode)]:\n"
+            + "\n".join(group_ctx_lines[-14:])
+            + "\n(بر اساس همین بحث واقعی جواب بده و ته پیام الکی سوال نپرس.)"
+        )
     # هر کسی که کاربر روی پیامش ریپلای زده (حتی اگه بات یا یوزربات باشه) می‌تونه مخاطب دستور باشه
     other = bool(rep and rep_from.get("id") and rep_from.get("id") not in (BOT_ID, uid))
 
@@ -1519,7 +1533,8 @@ def on_message(m):
                 _VEGA_MUTED_CIDS.discard(str(cid))
             save_db()
             typing(cid)
-            rep_msg_text = _build_full_content(cid, rep, inspect_media=True) or "[پیام بدون متن]"
+            rep_raw = _extract_raw_text(rep)
+            rep_msg_text = _build_full_content(cid, rep, raw_text=rep_raw, inspect_media=True) or rep_raw or "[پیام]"
             return _roast_target_reply(
                 c, cid, rep.get("message_id"), rep_from, {}, rep_msg_text,
                 custom_instruction=rest, is_roast=is_roast_cmd
@@ -1558,8 +1573,9 @@ def on_message(m):
         else:
             ans = None
         if not ans:
+            jane_ctx = owner_extra(user, (jane_extra(cid, user) + ("\n\n" + group_ctx_block if group_ctx_block else "")))
             ans = ask_ai("jane", c["rules"], name, q, cid, c["honor"], history=list(conv), context=context, uid=uid,
-                         about=about, extra=owner_extra(user, jane_extra(cid, user)))
+                         about=about, extra=jane_ctx)
         conv.append(("user", name + " (به پاتریک): " + q[:400]))
         conv.append(("assistant", ans[:600]))
         res = edit_or_send(cid, wait_id, "🎩 " + ans, reply_to=mid)
@@ -1636,9 +1652,12 @@ def on_message(m):
         rep_full = _build_full_content(cid, rep, inspect_media=True)
         about = {"name": G.uname(rep_from), "text": rep_full}
     mode = eff_mode(c)
-    extra_final = owner_extra(user, jane_extra(cid, user) if mode == "jane" else None)
+    base_extra = jane_extra(cid, user) if mode == "jane" else ""
+    if group_ctx_block:
+        base_extra = (base_extra + "\n\n" + group_ctx_block).strip()
+    extra_final = owner_extra(user, base_extra or None)
     if owner:
-        obey_note = f"{name} پیامش رو با «گتا» شروع کرده؛ دقیق بخون چی گفته و کامل و مستقیم جواب بده یا دستورش رو اطاعت کن."
+        obey_note = f"{name} پیامش رو با «گتا» شروع کرده؛ دقیق بخون چی گفته و کامل و مستقیم جواب بده یا دستورش رو اطاعت کن (ته پیام الکی سوال نپرس)."
         extra_final = (extra_final + "\n" + obey_note) if extra_final else obey_note
     answer = ask_ai(mode, c["rules"], name, ai_input, cid, c["honor"], history=list(conv), context=context, uid=uid,
                     about=about, extra=extra_final)
@@ -1876,6 +1895,20 @@ def start_bot(register_signals=True):
         except Exception as e:
             print("Telegram poll loop err:", e, flush=True)
             time.sleep(3)
+
+
+def process_webhook_update(u):
+    """Run a single Telegram update synchronously on Vercel Serverless (zero 409 conflict)."""
+    global BOT_ID, BOT_USERNAME
+    if not BOT_ID:
+        BOT_ID = 9049705745
+    if not BOT_USERNAME:
+        BOT_USERNAME = "realgetabot"
+    handle(u)
+    try:
+        save_db()
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":

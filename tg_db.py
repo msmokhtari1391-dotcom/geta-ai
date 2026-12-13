@@ -165,12 +165,24 @@ def _merge_users(local_u: dict, remote_u: dict) -> dict:
             lt = float(lv.get("updated_at") or lv.get("created_at") or 0)
             rt = float(merged[k].get("updated_at") or merged[k].get("created_at") or 0)
             if lt >= rt:
-                # Preserve bale_uid if present on either side
+                # Preserve bale_uid/telegram_uid and union of active login tokens so sync never logs user out!
                 combined = dict(merged[k])
                 combined.update(lv)
-                if not combined.get("bale_uid") and merged[k].get("bale_uid"):
-                    combined["bale_uid"] = merged[k]["bale_uid"]
-                merged[k] = combined
+            else:
+                combined = dict(lv)
+                combined.update(merged[k])
+            if not combined.get("bale_uid") and merged[k].get("bale_uid"):
+                combined["bale_uid"] = merged[k]["bale_uid"]
+            if not combined.get("telegram_uid") and merged[k].get("telegram_uid"):
+                combined["telegram_uid"] = merged[k]["telegram_uid"]
+            t_remote = merged[k].get("tokens") or []
+            t_local = lv.get("tokens") or []
+            seen_tok = []
+            for tk in (t_remote + t_local):
+                if tk and tk not in seen_tok:
+                    seen_tok.append(tk)
+            combined["tokens"] = seen_tok[-25:]
+            merged[k] = combined
     return merged
 
 
