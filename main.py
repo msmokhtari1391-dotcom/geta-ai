@@ -148,9 +148,13 @@ def _mark_provider_failed(key, err_obj=None):
 
 def _save_media_bytes(img_bytes, ctype="image/png"):
     clean_ct = (ctype or "image/png").split(";")[0].strip()
-    if os.environ.get("VERCEL"):
-        return f"data:{clean_ct};base64," + base64.b64encode(img_bytes).decode("ascii")
     ext = "png" if "png" in clean_ct.lower() else ("webp" if "webp" in clean_ct.lower() else "jpg")
+    if os.environ.get("VERCEL"):
+        if _TG_DB is not None:
+            fid = _TG_DB.upload_media_file(img_bytes, f"img_{int(time.time())}.{ext}", clean_ct, DATA_DIR)
+            if fid:
+                return f"/api/tg_media/{fid}.{ext}"
+        return f"data:{clean_ct};base64," + base64.b64encode(img_bytes).decode("ascii")
     fname = f"img_{int(time.time())}_{secrets.token_hex(4)}.{ext}"
     fpath = os.path.join(MEDIA_DIR, fname)
     with open(fpath, "wb") as f:
@@ -1653,7 +1657,11 @@ def _run_podcast_job(jid, email, p):
 
         if os.environ.get("VERCEL"):
             mime = "audio/mpeg" if ext == "mp3" else "audio/wav"
-            out_url = f"data:{mime};base64," + base64.b64encode(audio).decode("ascii")
+            tg_fid = _TG_DB.upload_media_file(audio, f"podcast_{jid}.{ext}", mime, DATA_DIR) if _TG_DB is not None else ""
+            if tg_fid:
+                out_url = f"/api/tg_media/{tg_fid}.{ext}"
+            else:
+                out_url = f"data:{mime};base64," + base64.b64encode(audio).decode("ascii")
         else:
             fname = f"podcast_{int(time.time())}_{secrets.token_hex(8)}.{ext}"
             with open(os.path.join(PODCAST_DIR, fname), "wb") as f:
@@ -1821,6 +1829,26 @@ class GetaHandler(BaseHTTPRequestHandler):
                 return self._send_json(404, {"ok": False, "error": "Job not found"})
             job.pop("email", None)
             return self._send_json(200, {"ok": True, "job": job})
+
+        if path.startswith("/api/tg_media/") and _TG_DB is not None:
+            raw_part = os.path.basename(path[len("/api/tg_media/"):])
+            fid = raw_part.rsplit(".", 1)[0] if "." in raw_part else raw_part
+            ext = raw_part.rsplit(".", 1)[1].lower() if "." in raw_part else "mp3"
+            if not fid:
+                return self._send_json(404, {"ok": False, "error": "Missing file_id"})
+            try:
+                data = _TG_DB.download_media_file(fid)
+                ct = "audio/mpeg" if ext == "mp3" else ("audio/wav" if ext == "wav" else ("image/png" if ext == "png" else "image/jpeg"))
+                self.send_response(200)
+                self.send_header("Content-Type", ct)
+                self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception as e:
+                self._send_json(404, {"ok": False, "error": str(e)})
+            return
 
         if path.startswith("/api/podcast_audio/"):
             fname = os.path.basename(path[len("/api/podcast_audio/"):])

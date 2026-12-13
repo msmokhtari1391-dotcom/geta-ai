@@ -534,6 +534,31 @@ def check_and_send_renew_reminder(data_dir: str, force: bool = False) -> dict:
         return {"ok": False, "error": str(e)}
 
 
+def upload_media_file(raw_bytes: bytes, filename: str, mime: str, data_dir: str = "/tmp/geta_data") -> str:
+    """Store audio/image permanently in the muted Telegram DB channel and return its file_id."""
+    chat_id = get_db_chat_id(data_dir)
+    if not chat_id:
+        return ""
+    try:
+        r = _tg_call(
+            "sendDocument",
+            timeout=30,
+            data={"chat_id": chat_id, "disable_notification": True, "caption": f"media:{filename}"},
+            files={"document": (filename, raw_bytes, mime)},
+        )
+        res = r.json()
+        if r.ok and res.get("ok"):
+            doc = (res.get("result") or {}).get("document") or {}
+            return str(doc.get("file_id") or "")
+    except Exception as e:
+        print("[GetaSync] upload_media_file err:", e, flush=True)
+    return ""
+
+
+def download_media_file(file_id: str) -> bytes:
+    return _tg_download(file_id)
+
+
 def _compute_data_sig(data_dir: str) -> str:
     parts = []
     if os.path.isdir(data_dir):
