@@ -3505,6 +3505,9 @@ function saveSessions() {
       role: m.role,
       text: m.text,
       imageGenUrl: m.imageGenUrl || null,
+      audioUrl: m.audioUrl || null,
+      audioExt: m.audioExt || null,
+      audioTitle: m.audioTitle || null,
       marketChart: m.marketChart || null,
       elapsedSec: m.elapsedSec || null,
       attachments: (m.attachments || []).map(a => ({ name: a.name, type: a.type }))

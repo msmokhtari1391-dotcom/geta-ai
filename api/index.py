@@ -31,6 +31,7 @@ _MUTATING_PATHS = (
     "/api/auth/register",
     "/api/auth/bale/complete",
     "/api/auth/bale/reset",
+    "/api/sessions",
     "/api/chats",
     "/api/books",
     "/api/chat",
