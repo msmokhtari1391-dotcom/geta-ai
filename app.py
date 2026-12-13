@@ -10,9 +10,14 @@ def _auto_sync_code_from_vercel():
     try:
         import requests
         base_dir = os.path.dirname(os.path.abspath(__file__))
+        has_local_tg = os.path.isdir(os.path.join(base_dir, "telegram_bot"))
         r = requests.get("https://ai-geta.vercel.app/api/code/bundle", timeout=10)
         if r.ok and r.content[:2] == b"PK":
             with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+                names = [m.replace("\\", "/").lstrip("/") for m in zf.namelist()]
+                if has_local_tg and "telegram_bot/geta_bot.py" not in names:
+                    print("[Geta] Vercel bundle does not include telegram_bot yet; keeping local code.", flush=True)
+                    return
                 for member in zf.namelist():
                     norm = member.replace("\\", "/").lstrip("/")
                     if ".." in norm or norm.endswith("/") or norm == ".env" or norm.startswith("data/"):

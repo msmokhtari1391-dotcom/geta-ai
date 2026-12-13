@@ -1728,18 +1728,34 @@
     <div id="signupStep1" style="display:none;flex-direction:column;gap:11px;">
       <div id="baleVerifyStep" style="display:flex;flex-direction:column;gap:10px;direction:rtl;text-align:right;">
         <p style="font-size:12.5px;color:var(--text-secondary);line-height:1.7;">
-          برای ساخت اکانت گتا، اول کد تأیید بگیر و توی <strong>بات بله‌ی گتا</strong> واردش کن. (حداکثر ۲ اکانت با هر حساب بله)
+          برای ساخت اکانت گتا، اول کد تأیید بگیر و توی <strong>بات تلگرام</strong> یا <strong>بات بله‌ی گتا</strong> واردش کن. (حداکثر ۲ اکانت با هر حساب)
         </p>
-        <button class="primary-btn" id="reqBaleCodeBtn" onclick="requestBaleCode()">دریافت کد تأیید بله</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;background:rgba(255,255,255,0.04);border:1px solid var(--border-subtle);border-radius:12px;padding:9px 10px;font-size:12px;">
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span style="color:var(--text-muted);font-size:11px;">🤖 بات تلگرام گتا:</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <code style="color:#8ab4f8;font-weight:700;direction:ltr;">@realgetabot</code>
+              <button type="button" class="run-canvas-btn" style="padding:3px 8px;font-size:11px;" onclick="copyText('@realgetabot');this.textContent='کپی شد ✓';setTimeout(()=>this.textContent='کپی',1500);">کپی</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span style="color:var(--text-muted);font-size:11px;">💬 بات بله گتا:</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <code style="color:#81c995;font-weight:700;direction:ltr;">@Heisenberg_bot</code>
+              <button type="button" class="run-canvas-btn" style="padding:3px 8px;font-size:11px;" onclick="copyText('@Heisenberg_bot');this.textContent='کپی شد ✓';setTimeout(()=>this.textContent='کپی',1500);">کپی</button>
+            </div>
+          </div>
+        </div>
+        <button class="primary-btn" id="reqBaleCodeBtn" onclick="requestBaleCode()">دریافت کد تأیید (تلگرام / بله)</button>
         <div class="instant-code-box" id="baleCodeBox" style="direction:rtl;">
           <span>کد ۶ رقمی تو:</span>
           <strong id="baleCodeText" style="cursor:pointer;" title="Click to copy" onclick="copyText(this.textContent)">------</strong>
           <div style="font-size:11.5px;color:#c4c7c5;margin-top:8px;line-height:1.7;">
-            ۱. برو توی بات بله‌ی <strong>گتا</strong> و استارت بزن<br>
+            ۱. برو توی بات تلگرام (<code style="color:#8ab4f8;">@realgetabot</code>) یا بات بله (<code style="color:#81c995;">@Heisenberg_bot</code>) و استارت بزن<br>
             ۲. روی <strong>«🔐 تأیید حساب سایت»</strong> بزن<br>
             ۳. این کد رو بفرست تا همین صفحه خودکار باز بشه...
           </div>
-          <div id="balePollStatus" style="font-size:11.5px;color:#8ab4f8;margin-top:6px;">در انتظار تأیید در بله...</div>
+          <div id="balePollStatus" style="font-size:11.5px;color:#8ab4f8;margin-top:6px;">در انتظار تأیید در تلگرام یا بله...</div>
         </div>
       </div>
 
@@ -2962,7 +2978,157 @@ async function openTextbooksModal() {
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
       <button class="primary-btn" style="padding:10px 12px;font-size:13px;" onclick="document.getElementById('textbookPdfInput').click()">+ Upload PDF</button>
       <button class="run-canvas-btn" style="justify-content:center;padding:10px 12px;font-size:13px;" onclick="addTextNoteSource()">+ Paste Text</button>
+    </div>
+    <button class="primary-btn" style="width:100%;margin-top:8px;padding:11px;font-size:13.5px;" onclick="openPodcastStudio()">🎙 ساخت پادکست از منابع (Podcast Studio)</button>`;
+}
+
+let _podcastPollTimer = null;
+
+function _renderPodcastDone(job) {
+  $("podStatus").textContent = "پادکست آماده است ✅";
+  const ext = job.ext || "mp3";
+  $("podResult").innerHTML = `
+    <div style="background:#202227;border-radius:14px;padding:12px;margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+      <strong style="font-size:13.5px;">${escapeHtml(job.title || "پادکست گتا")}</strong>
+      <audio controls preload="metadata" src="${job.url}" style="width:100%;"></audio>
+      <a class="primary-btn" href="${job.url}" download="geta-podcast.${ext}" style="text-align:center;text-decoration:none;padding:10px;font-size:13px;border-radius:12px;">⬇ دانلود فایل ${ext.toUpperCase()}</a>
+      ${ext === "wav" ? '<p style="font-size:11.5px;color:#f6c26b;margin:0;">توجه: فایل صوتی با فرمت WAV ساخته شد.</p>' : ""}
+      <details>
+        <summary style="font-size:12.5px;cursor:pointer;">متن سناریو</summary>
+        <div style="white-space:pre-wrap;font-size:12.5px;line-height:1.9;margin-top:8px;">${escapeHtml(job.script || "")}</div>
+      </details>
     </div>`;
+}
+
+async function openPodcastStudio() {
+  closeAllOverlays();
+  const box = $("subModal");
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><h3>Podcast Studio 🎙</h3><button class="icon-btn" onclick="closeSubModal()">✕</button></div><p style="font-size:12.5px;color:var(--text-secondary);">در حال بارگذاری منابع...</p>`;
+  box.classList.add("open");
+  $("backdrop").classList.add("open");
+
+  await loadUserBooksSilent();
+  const books = STATE.books || [];
+  const active = new Set(STATE.activeBookIds || []);
+  const fieldStyle = "background:#23252b;border:1px solid var(--border-subtle);border-radius:12px;padding:9px 11px;color:#fff;font-size:12.5px;outline:none;width:100%;box-sizing:border-box;";
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3>Podcast Studio 🎙</h3>
+      <button class="icon-btn" onclick="closeSubModal()">✕</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;">
+      منابع رو انتخاب کن، موضوع و مدت رو بنویس؛ گتا سناریو می‌نویسه و فایل صوتی MP3/WAV قابل دانلود می‌سازه.
+    </p>
+    <div style="font-size:12.5px;color:#8ab4f8;">۱) منابع</div>
+    <div style="display:flex;flex-direction:column;gap:6px;max-height:140px;overflow-y:auto;">
+      ${books.length === 0
+        ? '<p style="font-size:12.5px;color:var(--text-muted);margin:0;">هنوز منبعی نداری. می‌تونی فقط موضوع بنویسی یا از بخش منابع اضافه کنی.</p>'
+        : books.map(b => `<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" class="pod-src" value="${b.id}" ${active.has(b.id) ? "checked" : ""} style="accent-color:#4c8df6;width:16px;height:16px;flex-shrink:0;" /><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(b.title)}</span></label>`).join("")}
+    </div>
+    <div style="font-size:12.5px;color:#8ab4f8;">۲) موضوع یا نکته‌های مهم</div>
+    <textarea id="podTopic" rows="3" placeholder="مثلاً: فصل ۳ تاریخ، با مثال‌های ساده و خنده‌دار" style="${fieldStyle}resize:vertical;"></textarea>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <label style="font-size:12px;color:var(--text-secondary);">مدت (دقیقه)
+        <select id="podMinutes" style="${fieldStyle}margin-top:4px;">
+          <option value="1">1 دقیقه</option>
+          <option value="2" selected>2 دقیقه</option>
+          <option value="3">3 دقیقه</option>
+          <option value="5">5 دقیقه</option>
+          <option value="8">8 دقیقه</option>
+        </select>
+      </label>
+      <label style="font-size:12px;color:var(--text-secondary);">نوع بیان
+        <select id="podStyle" style="${fieldStyle}margin-top:4px;">
+          <option value="friendly">دوستانه و صمیمی</option>
+          <option value="educational">آموزشی و ساده</option>
+          <option value="story">داستانی و جذاب</option>
+          <option value="analysis">تحلیلی و عمیق</option>
+        </select>
+      </label>
+    </div>
+    <button class="primary-btn" id="podGenBtn" style="padding:11px;font-size:13.5px;" onclick="startPodcastJob()">🎙 ساخت پادکست</button>
+    <div id="podStatus" style="font-size:12.5px;color:#8ab4f8;text-align:center;min-height:18px;"></div>
+    <div id="podResult"></div>`;
+}
+
+async function startPodcastJob() {
+  const btn = $("podGenBtn");
+  const st = $("podStatus");
+  const book_ids = [...document.querySelectorAll(".pod-src:checked")].map(x => x.value);
+  const topic = ($("podTopic")?.value || "").trim();
+  if (!book_ids.length && !topic) {
+    st.textContent = "حداقل یک منبع یا موضوع بنویس.";
+    return;
+  }
+  btn.disabled = true;
+  $("podResult").innerHTML = "";
+  st.textContent = "در حال ساخت سناریو و صدای پادکست...";
+  try {
+    const res = await fetch("/api/podcast", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        action: "start",
+        book_ids,
+        topic,
+        minutes: Number($("podMinutes").value),
+        style: $("podStyle").value
+      })
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) throw new Error(d.error || "خطا در شروع ساخت");
+    if (d.job) {
+      btn.disabled = false;
+      if (d.job.status === "error") {
+        st.textContent = "خطا: " + (d.job.error || "نامشخص");
+        return;
+      }
+      if (d.job.status === "done") {
+        _renderPodcastDone(d.job);
+        return;
+      }
+    }
+    pollPodcastJob(d.job_id);
+  } catch (e) {
+    st.textContent = "خطا: " + e.message;
+    btn.disabled = false;
+  }
+}
+
+function pollPodcastJob(jid) {
+  clearInterval(_podcastPollTimer);
+  const labels = {
+    start: "در حال آماده‌سازی",
+    script: "گتا داره سناریو می‌نویسه",
+    voice: "در حال تبدیل متن به صدا",
+    encode: "در حال ساخت فایل MP3",
+    done: "تمام شد"
+  };
+  _podcastPollTimer = setInterval(async () => {
+    try {
+      const res = await fetch(`/api/podcast?job_id=${encodeURIComponent(jid)}`, { headers: authHeaders() });
+      const d = await res.json();
+      if (!res.ok || !d.ok) throw new Error(d.error || "خطا");
+      const job = d.job;
+      if (job.status === "running") {
+        const extra = job.stage === "voice" && job.total_chunks ? ` (${job.done_chunks || 0}/${job.total_chunks})` : "";
+        $("podStatus").textContent = `${labels[job.stage] || "در حال کار"}${extra} — ${job.progress || 0}%`;
+        return;
+      }
+      clearInterval(_podcastPollTimer);
+      $("podGenBtn").disabled = false;
+      if (job.status === "error") {
+        $("podStatus").textContent = "خطا: " + (job.error || "نامشخص");
+        return;
+      }
+      _renderPodcastDone(job);
+    } catch (e) {
+      clearInterval(_podcastPollTimer);
+      $("podGenBtn").disabled = false;
+      $("podStatus").textContent = "خطای شبکه: " + e.message;
+    }
+  }, 2500);
 }
 
 async function addUrlOrYoutubeSource() {

@@ -1316,6 +1316,303 @@ def _stream_nvidia_nim(nv_specs, or_msgs, emit_fn, mode_key="normal", default_te
     return False
 
 
+# ---------- PODCAST STUDIO: NOTEBOOK SOURCES -> GETA SCRIPT -> MP3 / WAV ----------
+PODCAST_DIR = os.path.join(DATA_DIR, "podcasts")
+os.makedirs(PODCAST_DIR, exist_ok=True)
+_PODCAST_JOBS = {}
+_PODCAST_LOCK = threading.Lock()
+PODCAST_VOICES = {"Charon", "Fenrir", "Aoede", "Kore", "Puck", "Zephyr", "Leda", "Orus"}
+PODCAST_TEXT_MODELS = ["gemini-3.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest"]
+PODCAST_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+PODCAST_STYLES = {
+    "friendly": "گفتگوی دوستانه و صمیمی، مثل یک پادکست گرم و سرگرم‌کننده",
+    "educational": "آموزشی، شفاف و قدم‌به‌قدم با مثال‌های ساده",
+    "story": "داستانی، جذاب و روایت‌گرانه",
+    "analysis": "تحلیلی، عمیق و حرفه‌ای",
+}
+_PODCAST_SAFETY = [
+    {"category": c, "threshold": "BLOCK_NONE"}
+    for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+              "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
+]
+_PODCAST_HARAKAT_RE = re.compile(r"[\u064B-\u065F\u0670]")
+_PODCAST_LETTER_RE = re.compile(r"[\u0621-\u063A\u0641-\u064A\u0671-\u06D3\u06FA-\u06FF]")
+
+
+def _podcast_set(jid, **kw):
+    with _PODCAST_LOCK:
+        _PODCAST_JOBS.setdefault(jid, {}).update(kw)
+
+
+def _podcast_source_text(email, book_ids, max_chars=22000):
+    out = []
+    for bid in book_ids:
+        b = get_user_book(email, bid)
+        if not b:
+            continue
+        pages = b.get("pages") or {}
+        parts = [f"### منبع: {b.get('title', 'بدون عنوان')}"]
+        for k in sorted(pages.keys(), key=lambda x: int(x) if str(x).isdigit() else 999999):
+            parts.append(str(pages[k]))
+        out.append("\n".join(parts))
+        if sum(len(x) for x in out) >= max_chars:
+            break
+    return "\n\n".join(out)[:max_chars]
+
+
+def _podcast_harakat_ratio(text):
+    letters = len(_PODCAST_LETTER_RE.findall(text or ""))
+    if letters < 40:
+        return 1.0
+    return len(_PODCAST_HARAKAT_RE.findall(text)) / letters
+
+
+def _podcast_clean_script(text):
+    t = re.sub(r"[*_`#>]+", "", text or "")
+    t = re.sub(r"\([^)]*\)", "", t)
+    t = re.sub(r"\n{3,}", "\n\n", t)
+    return t.strip()
+
+
+def _podcast_gemini_text(system_text, user_text, models, temperature=0.8, max_tokens=6000):
+    keys = GEMINI_KEYS or ([GEMINI_KEY] if GEMINI_KEY else [])
+    for gm in models:
+        for g_key in keys:
+            try:
+                payload = {
+                    "systemInstruction": {"parts": [{"text": system_text}]},
+                    "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+                    "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+                    "safetySettings": _PODCAST_SAFETY,
+                }
+                hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
+                url = _gemini_endpoint_urls(gm, "generateContent", sse=False, api_key=g_key)[0]
+                req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=hdrs, method="POST")
+                with urllib.request.urlopen(req, timeout=45) as resp:
+                    d = json.loads(resp.read().decode("utf-8"))
+                parts = (d.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+                txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+                if txt:
+                    return txt
+            except Exception as e:
+                print(f"[Geta Podcast] script {gm} err:", e, flush=True)
+    # Groq fallback if Gemini text fails
+    if GROQ_KEY and _HTTP is not None:
+        try:
+            r = _HTTP.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
+                json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "system", "content": system_text}, {"role": "user", "content": user_text}], "max_tokens": max_tokens},
+                timeout=35,
+            )
+            if r.status_code == 200:
+                txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
+                if txt:
+                    return txt
+        except Exception:
+            pass
+    raise RuntimeError("تولید سناریوی پادکست ناموفق بود.")
+
+
+def _podcast_chunks(text, max_len=550):
+    sents = re.split(r"(?<=[\.\!\?؟…])\s+|\n+", text)
+    chunks, cur = [], ""
+    for s in sents:
+        s = s.strip()
+        if not s:
+            continue
+        while len(s) > max_len:
+            cut = s.rfind(" ", 0, max_len)
+            cut = cut if cut > 100 else max_len
+            piece, s = s[:cut].strip(), s[cut:].strip()
+            if cur:
+                chunks.append(cur)
+                cur = ""
+            chunks.append(piece)
+        if len(cur) + len(s) + 1 > max_len:
+            if cur:
+                chunks.append(cur)
+            cur = s
+        else:
+            cur = (cur + " " + s).strip()
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def _podcast_tts_pcm(chunk, voice):
+    spoken = re.sub(r"گتا(?![\u064B-\u065F])", "گِتا", chunk)
+    prompt = "Read aloud verbatim:\n\n" + spoken
+    last_err = "no key"
+    keys = GEMINI_KEYS or ([GEMINI_KEY] if GEMINI_KEY else [])
+    for g_key in keys[:2]:
+        try:
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+                },
+            }
+            hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
+            url = _gemini_endpoint_urls(PODCAST_TTS_MODEL, "generateContent", sse=False, api_key=g_key)[0]
+            req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=hdrs, method="POST")
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                d = json.loads(resp.read().decode("utf-8"))
+            parts = (d.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+            for pt in parts:
+                in_d = pt.get("inlineData") or {}
+                if in_d.get("data"):
+                    raw = base64.b64decode(in_d["data"])
+                    m_rate = re.search(r"rate=(\d+)", (in_d.get("mimeType") or "").lower())
+                    sr = int(m_rate.group(1)) if m_rate else 24000
+                    return raw, sr
+            last_err = "no audio in response"
+        except Exception as e:
+            last_err = str(e)[:180]
+            print("[Geta Podcast] tts err:", last_err, flush=True)
+    raise RuntimeError(f"Gemini TTS failed: {last_err}")
+
+
+def _podcast_google_tts_mp3(script_text, voice="Charon"):
+    """Reliable zero-quota Persian MP3 via Microsoft Edge Neural TTS (fa-IR-FaridNeural / DilaraNeural)."""
+    clean = _PODCAST_HARAKAT_RE.sub("", script_text or "").strip()
+    if not clean:
+        raise RuntimeError("متن پادکست خالی است.")
+    edge_voice = "fa-IR-DilaraNeural" if voice in ("Aoede", "Kore", "Zephyr", "Leda") else "fa-IR-FaridNeural"
+    try:
+        import asyncio
+        import edge_tts
+
+        async def _synth():
+            comm = edge_tts.Communicate(clean, edge_voice)
+            buf = bytearray()
+            async for chunk in comm.stream():
+                if chunk.get("type") == "audio":
+                    buf.extend(chunk["data"])
+            return bytes(buf)
+
+        loop = asyncio.new_event_loop()
+        try:
+            mp3_bytes = loop.run_until_complete(_synth())
+        finally:
+            loop.close()
+        if mp3_bytes and len(mp3_bytes) > 1000:
+            return mp3_bytes, "mp3"
+    except Exception as e:
+        print("[Geta Podcast] edge-tts err:", e, flush=True)
+    raise RuntimeError("سرویس صوتی پادکست در دسترس نبود.")
+
+
+def _podcast_encode(pcm, sr):
+    try:
+        import lameenc
+        enc = lameenc.Encoder()
+        enc.set_bit_rate(128)
+        enc.set_in_sample_rate(sr)
+        enc.set_channels(1)
+        enc.set_quality(2)
+        return enc.encode(pcm) + enc.flush(), "mp3"
+    except Exception:
+        pass
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1",
+             "-i", "pipe:0", "-b:a", "128k", "-f", "mp3", "pipe:1"],
+            input=pcm, capture_output=True, timeout=180,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            return proc.stdout, "mp3"
+    except Exception:
+        pass
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm)
+    return buf.getvalue(), "wav"
+
+
+def _podcast_prune():
+    try:
+        files = sorted([os.path.join(PODCAST_DIR, x) for x in os.listdir(PODCAST_DIR)], key=os.path.getmtime)
+        for old_f in files[:-30]:
+            try:
+                os.remove(old_f)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _run_podcast_job(jid, email, p):
+    try:
+        _podcast_set(jid, stage="script", progress=5)
+        source = _podcast_source_text(email, p["book_ids"]) if p["book_ids"] else ""
+        if not source and not p["topic"]:
+            raise RuntimeError("منبع معتبری پیدا نشد.")
+        minutes = p["minutes"]
+        target_words = minutes * 120
+        style = PODCAST_STYLES.get(p["style"], PODCAST_STYLES["friendly"])
+        system = (
+            "تو «گتا» هستی؛ یک نویسنده‌ی پادکست حرفه‌ای، خلاق و باهوش به زبان فارسی.\n"
+            "وظیفه: از روی منابعی که کاربر داده (و موضوع) یک سناریوی پادکست روان و گفتاری بنویس.\n"
+            "قوانین:\n"
+            "1. فقط متن گفتاری خالص بنویس: بدون عنوان، بدون مارک‌داون، بدون ایموجی و بدون پرانتز.\n"
+            f"2. لحن و سبک: {style}.\n"
+            f"3. طول: حدود {target_words} کلمه.\n"
+            "4. مقدمه‌ی گرم، بخش‌های منظم، و جمع‌بندی کوتاه با خداحافظی."
+        )
+        user = f"موضوع: {p['topic'] or '(بر اساس منابع)'}\n\n{source or ''}\n\nحالا سناریوی پادکست را بنویس."
+        script = _podcast_clean_script(_podcast_gemini_text(system, user, PODCAST_TEXT_MODELS))
+        if not script:
+            raise RuntimeError("سناریو خالی بود.")
+
+        chunks = _podcast_chunks(script)
+        _podcast_set(jid, stage="voice", progress=20, total_chunks=len(chunks), done_chunks=0)
+        pcm_parts, sr_final = [], 24000
+        gemini_ok = not bool(os.environ.get("VERCEL"))  # On Vercel use ultra-fast Edge Neural MP3 directly so serverless never times out
+        if gemini_ok:
+            try:
+                for i, ch in enumerate(chunks):
+                    raw, sr = _podcast_tts_pcm(ch, p["voice"])
+                    pcm_parts.append(raw)
+                    sr_final = sr or sr_final
+                    _podcast_set(jid, progress=20 + int(72 * (i + 1) / len(chunks)), done_chunks=i + 1)
+            except Exception as gem_tts_err:
+                print("[Geta Podcast] Falling back to Edge Neural MP3 TTS:", gem_tts_err, flush=True)
+                gemini_ok = False
+
+        _podcast_set(jid, stage="encode", progress=95)
+        if gemini_ok and pcm_parts:
+            pause = b"\x00\x00" * int(sr_final * 0.25)
+            pcm = pause.join(pcm_parts)
+            audio, ext = _podcast_encode(pcm, sr_final)
+            dur = round(len(pcm) / (2 * sr_final))
+        else:
+            audio, ext = _podcast_google_tts_mp3(script, p["voice"])
+            dur = max(10, len(script.split()) // 2)
+
+        if os.environ.get("VERCEL"):
+            mime = "audio/mpeg" if ext == "mp3" else "audio/wav"
+            out_url = f"data:{mime};base64," + base64.b64encode(audio).decode("ascii")
+        else:
+            fname = f"podcast_{int(time.time())}_{secrets.token_hex(8)}.{ext}"
+            with open(os.path.join(PODCAST_DIR, fname), "wb") as f:
+                f.write(audio)
+            _podcast_prune()
+            out_url = f"/api/podcast_audio/{fname}"
+
+        _podcast_set(
+            jid, status="done", stage="done", progress=100,
+            url=out_url, ext=ext, script=script, duration_sec=dur,
+        )
+    except Exception as e:
+        print("[Geta Podcast] job failed:", e, flush=True)
+        _podcast_set(jid, status="error", stage="error", error=str(e)[:300])
+
+
 class GetaHandler(BaseHTTPRequestHandler):
     timeout = 120
     def _token(self):
@@ -1402,15 +1699,24 @@ class GetaHandler(BaseHTTPRequestHandler):
             res = _TG_DB.check_and_send_renew_reminder(DATA_DIR)
             return self._send_json(200, res)
 
+        if path == "/api/code/version":
+            h = hashlib.sha256()
+            for rel in ("app.py", "main.py", "tg_db.py", "public/index.html"):
+                fp = os.path.join(BASE_DIR, rel)
+                if os.path.isfile(fp):
+                    h.update(open(fp, "rb").read())
+            return self._send_json(200, {"ok": True, "version": h.hexdigest()[:16]})
+
         if path == "/api/code/bundle":
             import io, zipfile
             buf = io.BytesIO()
             include_files = ["app.py", "main.py", "tg_db.py", "requirements.txt", "public/index.html"]
-            bale_dir = os.path.join(BASE_DIR, "bale_bot")
-            if os.path.isdir(bale_dir):
-                for fn in sorted(os.listdir(bale_dir)):
-                    if fn.endswith(".py"):
-                        include_files.append(f"bale_bot/{fn}")
+            for sub in ("bale_bot", "telegram_bot"):
+                sub_dir = os.path.join(BASE_DIR, sub)
+                if os.path.isdir(sub_dir):
+                    for fn in sorted(os.listdir(sub_dir)):
+                        if fn.endswith(".py"):
+                            include_files.append(f"{sub}/{fn}")
             with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 for rel in include_files:
                     fp = os.path.join(BASE_DIR, rel)
@@ -1431,6 +1737,39 @@ class GetaHandler(BaseHTTPRequestHandler):
                 _TG_DB.ensure_fresh_local_db(DATA_DIR)
             except Exception:
                 pass
+
+        if path == "/api/podcast":
+            email, u = get_user_by_token(self._token())
+            if not u:
+                return self._send_json(401, {"ok": False, "error": "Unauthorized"})
+            qs = self.path.split("?", 1)[1] if "?" in self.path else ""
+            m_jid = re.search(r"job_id=([a-zA-Z0-9_.-]+)", qs)
+            jid = m_jid.group(1) if m_jid else ""
+            with _PODCAST_LOCK:
+                job = dict(_PODCAST_JOBS.get(jid) or {})
+            if not jid or not job or job.get("email") != email:
+                return self._send_json(404, {"ok": False, "error": "Job not found"})
+            job.pop("email", None)
+            return self._send_json(200, {"ok": True, "job": job})
+
+        if path.startswith("/api/podcast_audio/"):
+            fname = os.path.basename(path[len("/api/podcast_audio/"):])
+            fpath = os.path.join(PODCAST_DIR, fname)
+            if not re.fullmatch(r"podcast_\d+_[0-9a-f]{16}\.(mp3|wav)", fname) or not os.path.exists(fpath):
+                return self._send_json(404, {"ok": False, "error": "Audio not found"})
+            try:
+                with open(fpath, "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg" if fname.endswith(".mp3") else "audio/wav")
+                self.send_header("Cache-Control", "private, max-age=3600")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception as e:
+                self._send_json(500, {"ok": False, "error": str(e)})
+            return
 
         if path == "/api/market":
             qs = self.path.split("?", 1)[1] if "?" in self.path else ""
@@ -1998,6 +2337,39 @@ class GetaHandler(BaseHTTPRequestHandler):
         if path == "/api/jarvis":
             return self._handle_jarvis(email, u, body)
 
+        if path == "/api/podcast":
+            action = (body.get("action") or "start").strip()
+            if action != "start":
+                return self._send_json(400, {"ok": False, "error": "Unknown action"})
+            book_ids = [str(b).strip() for b in (body.get("book_ids") or []) if str(b).strip()][:10]
+            topic = str(body.get("topic") or "").strip()[:800]
+            if not book_ids and not topic:
+                return self._send_json(400, {"ok": False, "error": "یک منبع یا موضوع انتخاب کن."})
+            try:
+                minutes = int(body.get("minutes") or 2)
+            except Exception:
+                minutes = 2
+            minutes = max(1, min(10, minutes))
+            style = str(body.get("style") or "friendly")
+            if style not in PODCAST_STYLES:
+                style = "friendly"
+            voice = str(body.get("voice_name") or (u or {}).get("voice_name") or "Charon").strip()
+            if voice not in PODCAST_VOICES:
+                voice = "Charon"
+            jid = "pod_" + secrets.token_hex(8)
+            title = (topic[:80] or "پادکست از منابع").strip()
+            params = {"book_ids": book_ids, "topic": topic, "minutes": minutes, "style": style, "voice": voice, "title": title}
+            with _PODCAST_LOCK:
+                _PODCAST_JOBS[jid] = {"email": email, "status": "running", "stage": "start", "progress": 0, "title": title, "started": time.time()}
+            if os.environ.get("VERCEL"):
+                _run_podcast_job(jid, email, params)
+                with _PODCAST_LOCK:
+                    job = dict(_PODCAST_JOBS.get(jid) or {})
+                job.pop("email", None)
+                return self._send_json(200, {"ok": True, "job_id": jid, "job": job})
+            threading.Thread(target=_run_podcast_job, args=(jid, email, params), daemon=True).start()
+            return self._send_json(200, {"ok": True, "job_id": jid})
+
         if path == "/api/tts":
             return self._handle_tts(u, body)
 
@@ -2306,7 +2678,8 @@ class GetaHandler(BaseHTTPRequestHandler):
         user_plan = (u.get("plan") or "free").upper()
         is_creator_user = (
             str(email or "").strip().lower() == "sadra1391"
-            or str(u.get("bale_uid") or "").strip() == "1566339514"
+            or str(u.get("bale_uid") or "").strip() in ("1566339514", "7268518424")
+            or str(u.get("telegram_uid") or "").strip() == "7268518424"
         )
         creator_lore = (
             "\n\n[GETA CREATOR & ORIGIN STORY]:\n"
@@ -3909,6 +4282,76 @@ def _launch_bale_bot_bg():
     threading.Thread(target=_runner, name="GetaBaleBot", daemon=True).start()
 
 
+_TG_BOT_STARTED = False
+_TG_BOT_LOCK = threading.Lock()
+
+
+def _launch_telegram_bot_bg():
+    global _TG_BOT_STARTED
+    if os.environ.get("DISABLE_TELEGRAM_BOT") == "1" or os.environ.get("VERCEL"):
+        return
+    with _TG_BOT_LOCK:
+        if _TG_BOT_STARTED:
+            return
+        _TG_BOT_STARTED = True
+
+    def _runner():
+        import traceback
+        while True:
+            try:
+                from telegram_bot import geta_bot as tg_geta_bot
+                tg_geta_bot.start_bot(register_signals=False)
+            except BaseException as e:
+                traceback.print_exc()
+                print("[Geta] Telegram bot stopped, restarting in 5s:", e, flush=True)
+                time.sleep(5)
+
+    threading.Thread(target=_runner, name="GetaTelegramBot", daemon=True).start()
+
+
+def _launch_katabump_code_watch():
+    if os.environ.get("VERCEL") or os.environ.get("DISABLE_SELF_UPDATE") == "1":
+        return
+    def _watcher():
+        last_ver = None
+        while True:
+            time.sleep(180)
+            try:
+                import requests as _rq, zipfile as _zf
+                vr = _rq.get("https://ai-geta.vercel.app/api/code/version", timeout=8)
+                if not vr.ok:
+                    continue
+                ver = (vr.json() or {}).get("version")
+                if not ver:
+                    continue
+                if last_ver is None:
+                    last_ver = ver
+                    continue
+                if ver != last_ver:
+                    print(f"[GetaSync] New Vercel version detected ({last_ver} -> {ver}), auto-updating KataBump...", flush=True)
+                    br = _rq.get("https://ai-geta.vercel.app/api/code/bundle", timeout=20)
+                    if br.ok and br.content[:2] == b"PK":
+                        with _zf.ZipFile(io.BytesIO(br.content)) as zf:
+                            for m in zf.namelist():
+                                norm = m.replace("\\", "/").lstrip("/")
+                                if ".." in norm or norm.endswith("/") or norm == ".env" or norm.startswith("data/"):
+                                    continue
+                                dest = os.path.join(BASE_DIR, norm)
+                                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                                with open(dest, "wb") as f:
+                                    f.write(zf.read(m))
+                        hr = _rq.get("https://ai-geta.vercel.app/", timeout=15)
+                        if hr.ok and b"<html" in hr.content[:512].lower():
+                            os.makedirs(PUBLIC_DIR, exist_ok=True)
+                            with open(os.path.join(PUBLIC_DIR, "index.html"), "wb") as f:
+                                f.write(hr.content)
+                        print("[GetaSync] Code updated! Restarting server process...", flush=True)
+                        os.execv(sys.executable, [sys.executable] + sys.argv)
+            except Exception:
+                pass
+    threading.Thread(target=_watcher, name="GetaCodeAutoSync", daemon=True).start()
+
+
 def run_server():
     if _TG_DB is not None:
         try:
@@ -3916,6 +4359,8 @@ def run_server():
         except Exception as e:
             print("[GetaSync] startup error:", e, flush=True)
     _launch_bale_bot_bg()
+    _launch_telegram_bot_bg()
+    _launch_katabump_code_watch()
     try:
         _BG_POOL.submit(fetch_market_data, "7d")
     except Exception:
