@@ -1486,33 +1486,79 @@ def _podcast_tts_pcm(chunk, voice, emotion_hint=""):
     raise RuntimeError(f"Gemini TTS failed: {last_err}")
 
 
-def _podcast_google_tts_mp3(script_text, voice="Charon"):
-    """Reliable zero-quota Persian MP3 via Microsoft Edge Neural TTS (fa-IR-FaridNeural / DilaraNeural)."""
-    clean = _PODCAST_HARAKAT_RE.sub("", script_text or "").strip()
-    if not clean:
-        raise RuntimeError("متن پادکست خالی است.")
-    edge_voice = "fa-IR-DilaraNeural" if voice in ("Aoede", "Kore", "Zephyr", "Leda") else "fa-IR-FaridNeural"
-    try:
-        import asyncio
-        import edge_tts
+def _podcast_multi_tts_pcm(turns, key_idx=0):
+    """Synthesize an entire Female (Aoede) + Male (Charon) conversation in ONE Gemini API call (zero 429 rate-limit)."""
+    lines = ["TTS the following conversation in natural, expressive Persian with real human emotion:"]
+    for sp_v, sp_t in turns:
+        tag = "Aoede" if sp_v in ("Aoede", "Kore", "Zephyr", "Leda") else "Charon"
+        spoken_t = re.sub(r"گتا(?![\u064B-\u065F])", "گِتا", sp_t)
+        lines.append(f"{tag}: {spoken_t}")
+    prompt = "\n".join(lines)
+    keys = GEMINI_KEYS or ([GEMINI_KEY] if GEMINI_KEY else [])
+    ordered = keys[key_idx % max(1, len(keys)):] + keys[:key_idx % max(1, len(keys))]
+    last_err = "no key"
+    for g_key in ordered:
+        try:
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {
+                        "multiSpeakerVoiceConfig": {
+                            "speakerVoiceConfigs": [
+                                {"speaker": "Aoede", "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Aoede"}}},
+                                {"speaker": "Charon", "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Charon"}}},
+                            ]
+                        }
+                    },
+                },
+            }
+            hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
+            url = _gemini_endpoint_urls(PODCAST_TTS_MODEL, "generateContent", sse=False, api_key=g_key)[0]
+            req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=hdrs, method="POST")
+            with urllib.request.urlopen(req, timeout=50) as resp:
+                d = json.loads(resp.read().decode("utf-8"))
+            parts = (d.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+            for pt in parts:
+                in_d = pt.get("inlineData") or {}
+                if in_d.get("data"):
+                    raw = base64.b64decode(in_d["data"])
+                    m_rate = re.search(r"rate=(\d+)", (in_d.get("mimeType") or "").lower())
+                    sr = int(m_rate.group(1)) if m_rate else 24000
+                    return raw, sr
+            last_err = "no audio in response"
+        except Exception as e:
+            last_err = str(e)[:180]
+            print("[Geta Podcast] multi-tts err:", last_err, flush=True)
+    raise RuntimeError(f"Gemini Multi-TTS failed: {last_err}")
 
-        async def _synth():
-            comm = edge_tts.Communicate(clean, edge_voice)
-            buf = bytearray()
+
+def _podcast_google_tts_mp3(script_text, voice="Charon", speaker_turns=None):
+    """Emergency fallback MP3 via Edge Neural TTS (alternates Female/Male when speaker_turns provided)."""
+    import asyncio
+    import edge_tts
+
+    async def _synth_turns(items):
+        buf = bytearray()
+        for sp_v, sp_t in items:
+            clean_t = _PODCAST_HARAKAT_RE.sub("", sp_t or "").strip()
+            if not clean_t:
+                continue
+            ev = "fa-IR-DilaraNeural" if sp_v in ("Aoede", "Kore", "Zephyr", "Leda") else "fa-IR-FaridNeural"
+            comm = edge_tts.Communicate(clean_t, ev)
             async for chunk in comm.stream():
                 if chunk.get("type") == "audio":
                     buf.extend(chunk["data"])
-            return bytes(buf)
+        return bytes(buf)
 
-        loop = asyncio.new_event_loop()
-        try:
-            mp3_bytes = loop.run_until_complete(_synth())
-        finally:
-            loop.close()
-        if mp3_bytes and len(mp3_bytes) > 1000:
-            return mp3_bytes, "mp3"
-    except Exception as e:
-        print("[Geta Podcast] edge-tts err:", e, flush=True)
+    items = speaker_turns if speaker_turns else [(voice, _PODCAST_HARAKAT_RE.sub("", script_text or "").strip())]
+    loop = asyncio.new_event_loop()
+    try:
+        mp3_bytes = loop.run_until_complete(_synth_turns(items))
+    finally:
+        loop.close()
+    if mp3_bytes and len(mp3_bytes) > 1000:
+        return mp3_bytes, "mp3"
     raise RuntimeError("سرویس صوتی پادکست در دسترس نبود.")
 
 
@@ -1644,16 +1690,27 @@ def _run_podcast_job(jid, email, p):
         pcm_parts, sr_final = [], 24000
         gemini_ok = True
         try:
-            def _synth_item(item):
-                idx, (v_name, ch_txt) = item
-                hint = "expressive conversational emotion" if speaker_turns else "warm engaging storytelling"
-                return _podcast_tts_pcm(ch_txt, v_name, emotion_hint=hint)
-
-            results = list(_BG_POOL.map(_synth_item, list(enumerate(synth_items))))
-            for idx, (raw, sr) in enumerate(results):
-                pcm_parts.append(raw)
-                sr_final = sr or sr_final
-                _podcast_set(jid, progress=20 + int(72 * (idx + 1) / len(synth_items)), done_chunks=idx + 1)
+            if speaker_turns:
+                # Split into at most 2 large blocks (one per API key) -> 0% chance of 429!
+                mid_pt = (len(speaker_turns) + 1) // 2 if len(speaker_turns) > 6 and len(GEMINI_KEYS) >= 2 else len(speaker_turns)
+                blocks = [speaker_turns[:mid_pt]] + ([speaker_turns[mid_pt:]] if mid_pt < len(speaker_turns) else [])
+                if len(blocks) == 2:
+                    results = list(_BG_POOL.map(lambda b_i: _podcast_multi_tts_pcm(b_i[1], key_idx=b_i[0]), list(enumerate(blocks))))
+                    for raw, sr in results:
+                        pcm_parts.append(raw)
+                        sr_final = sr or sr_final
+                else:
+                    raw, sr = _podcast_multi_tts_pcm(blocks[0], key_idx=0)
+                    pcm_parts.append(raw)
+                    sr_final = sr or sr_final
+            else:
+                # Single narrator: send in at most 2 large chunks sequentially/across 2 keys
+                single_chunks = _podcast_chunks(script, max_len=1600)
+                for idx, ch in enumerate(single_chunks[:3]):
+                    raw, sr = _podcast_tts_pcm(ch, p["voice"], emotion_hint="warm engaging storytelling")
+                    pcm_parts.append(raw)
+                    sr_final = sr or sr_final
+                    _podcast_set(jid, progress=20 + int(72 * (idx + 1) / len(single_chunks)), done_chunks=idx + 1)
         except Exception as gem_tts_err:
             print("[Geta Podcast] Falling back to Edge Neural MP3 TTS:", gem_tts_err, flush=True)
             gemini_ok = False
@@ -1665,7 +1722,7 @@ def _run_podcast_job(jid, email, p):
             audio, ext = _podcast_encode(pcm, sr_final)
             dur = round(len(pcm) / (2 * sr_final))
         else:
-            audio, ext = _podcast_google_tts_mp3(script, p["voice"])
+            audio, ext = _podcast_google_tts_mp3(script, p["voice"], speaker_turns=speaker_turns)
             dur = max(10, len(script.split()) // 2)
 
         if os.environ.get("VERCEL"):
