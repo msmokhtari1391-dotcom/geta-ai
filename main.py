@@ -1566,7 +1566,7 @@ def _podcast_encode(pcm, sr):
     try:
         import lameenc
         enc = lameenc.Encoder()
-        enc.set_bit_rate(128)
+        enc.set_bit_rate(64)
         enc.set_in_sample_rate(sr)
         enc.set_channels(1)
         enc.set_quality(2)
@@ -1694,16 +1694,21 @@ def _run_podcast_job(jid, email, p):
         gemini_ok = True
         try:
             if speaker_turns:
-                # موازی‌سازی بیشتر برای افزایش سرعت تولید: تقسیم گفتگو به بلوک‌های ۳ تایی
-                block_size = 3
+                # تقسیم به حداکثر ۴ بلوک متعادل و اجرای همزمان کنترل‌شده روی کلیدهای موجود (بدون خطای 429)
+                from concurrent.futures import ThreadPoolExecutor
+                block_size = max(4, (len(speaker_turns) + 3) // 4)
                 blocks = [speaker_turns[i : i + block_size] for i in range(0, len(speaker_turns), block_size)]
-                
+
                 def _synth_block(idx_and_block):
                     idx, b = idx_and_block
-                    # توزیع بلوک‌ها بین کلیدهای موجود برای جلوگیری از محدودیت نرخ (Rate Limit)
-                    return _podcast_multi_tts_pcm(b, key_idx=idx)
+                    try:
+                        return _podcast_multi_tts_pcm(b, key_idx=idx)
+                    except Exception:
+                        return _podcast_multi_tts_pcm(b, key_idx=idx + 1)
 
-                results = list(_BG_POOL.map(_synth_block, list(enumerate(blocks))))
+                max_w = max(1, min(len(GEMINI_KEYS) or 1, 2, len(blocks)))
+                with ThreadPoolExecutor(max_workers=max_w) as ex:
+                    results = list(ex.map(_synth_block, list(enumerate(blocks))))
                 for raw, sr in results:
                     pcm_parts.append(raw)
                     sr_final = sr or sr_final
@@ -2766,7 +2771,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             pod_jid = "pod_" + secrets.token_hex(8)
             m_dur = re.search(r"(\d+)\s*دقیقه", last_user_txt)
             req_mins = int(m_dur.group(1)) if m_dur else (2 if os.environ.get("VERCEL") else 3)
-            req_mins = max(1, min(5 if os.environ.get("VERCEL") else 10, req_mins))
+            req_mins = max(1, min(10, req_mins))
             pod_params = {
                 "book_ids": [str(b).strip() for b in (body.get("book_ids") or []) if str(b).strip()][:10],
                 "topic": topic_in[:12000],

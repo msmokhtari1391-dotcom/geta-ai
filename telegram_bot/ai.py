@@ -75,7 +75,7 @@ def refresh_models():
     refresh_gemini()
 
 
-GEMINI_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-flash-latest"]
+GEMINI_MODELS = ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"]
 
 
 def gen_config(model, temp, max_tokens, think=False):
@@ -414,6 +414,10 @@ _BAD_TARGETS = {"نظرت", "نظر", "نظرم", "خاطر", "خاطرش", "ج�
 def diss_target(text):
     """«به علی فحش بده» / «علی رو بشور» => اسم هدف. «self» یعنی خودش، «all» یعنی همه."""
     t = text.replace("\u200c", " ")
+    # حذف کلمات اشاره و اضافی برای پیدا کردن اسم واقعی هدف
+    for w in ["این", "اون", "او", "اینو", "اونو", "بهش", "بش", "بشه"]:
+        t = re.sub(r"(?:^|\s)" + w + r"(?:\s|$)", " ", t)
+    
     for rx in DISS_PATTERNS:
         m = rx.search(t)
         if not m:
@@ -1249,6 +1253,61 @@ def search_query(question):
     return q or question
 
 
+def _fetch_live_iran_market():
+    """Fetch real-time Tehran USD, EUR, Gold 18k, Coin, BTC, ETH prices in parallel (<2.5s)."""
+    from concurrent.futures import ThreadPoolExecutor
+    lines = []
+
+    def _get_nobitex():
+        out = []
+        try:
+            r = _session().post(
+                "https://apiv2.nobitex.ir/market/stats",
+                json={"srcCurrency": "usdt,btc,eth", "dstCurrency": "rls"},
+                timeout=2.2,
+            )
+            if r.ok:
+                st = (r.json() or {}).get("stats") or {}
+                if "usdt-rls" in st:
+                    toman = int(float(st["usdt-rls"]["latest"]) // 10)
+                    out.append(f"تتر (USDT) / دلار دیجیتال: {toman:,} تومان")
+                if "btc-rls" in st:
+                    toman = int(float(st["btc-rls"]["latest"]) // 10)
+                    out.append(f"بیت‌کوین (تومانی): {toman:,} تومان")
+                if "eth-rls" in st:
+                    toman = int(float(st["eth-rls"]["latest"]) // 10)
+                    out.append(f"اتریوم (تومانی): {toman:,} تومان")
+        except Exception:
+            pass
+        return out
+
+    def _get_tgju():
+        out = []
+        try:
+            r2 = _session().get("https://call5.tgju.org/ajax.json", timeout=2.2)
+            if r2.ok:
+                cur = (r2.json() or {}).get("current") or {}
+                for key, label in (
+                    ("price_dollar_rl", "دلار آزاد تهران"),
+                    ("price_eur", "یورو"),
+                    ("geram18", "طلای ۱۸ عیار (هر گرم)"),
+                    ("sekee", "سکه امامی"),
+                ):
+                    p_raw = str((cur.get(key) or {}).get("p") or "").replace(",", "").strip()
+                    if p_raw.isdigit() and int(p_raw) > 1000:
+                        out.append(f"{label}: {int(p_raw) // 10:,} تومان")
+        except Exception:
+            pass
+        return out
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f1 = ex.submit(_get_nobitex)
+        f2 = ex.submit(_get_tgju)
+        lines.extend(f1.result())
+        lines.extend(f2.result())
+    return "\n".join(lines)
+
+
 def web_answer(question, mode="normal", honor=True, rules=None, user_name=""):
     """جواب دقیق و به‌روز. سرچ خودمون (چند موتور) و سرچ گوگل جمینای موازی اجرا میشن.
     خروجی: (متن، لیست اسم منابع)."""
@@ -1261,6 +1320,20 @@ def web_answer(question, mode="normal", honor=True, rules=None, user_name=""):
     if rules:
         system += "\nدستورهای ادمین:\n" + "\n".join("- " + r for r in rules)
     user = (user_name + " پرسیده: " if user_name else "") + question
+
+    # اگه سوال درباره قیمت لحظه‌ای دلار/تتر/طلا/سکه/ارز بود، مستقیم از صرافی‌ها و TGJU بگیر
+    if re.search(r"(دلار|تتر|یورو|پوند|درهم|طلا|سکه|بیت‌?کوین|اتریوم|ارز|dollar|usdt|btc|gold)", question, re.I):
+        mkt = _fetch_live_iran_market()
+        if mkt:
+            sys_mkt = (
+                system
+                + "\n\n[قیمت‌های لحظه‌ای همین الان از بازار تهران و صرافی]:\n"
+                + mkt
+                + "\nفقط و فقط همین عددهای واقعیِ الان رو به کاربر بده و هیچ قیمت قدیمی از حافظه‌ت نگو."
+            )
+            out_mkt = llm(sys_mkt, user, temp=0.2, max_tokens=500)
+            if out_mkt and not _no_net(out_mkt):
+                return out_mkt, ["nobitex.ir", "tgju.org"]
     fresh = time_sensitive(question)
     sq = search_query(question)
 
