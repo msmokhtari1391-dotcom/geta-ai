@@ -2,6 +2,7 @@
 # Geta (گتا) - Telegram bot
 import hashlib
 import hmac
+import json
 import os
 import re
 import signal

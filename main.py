@@ -1329,7 +1329,7 @@ os.makedirs(PODCAST_DIR, exist_ok=True)
 _PODCAST_JOBS = {}
 _PODCAST_LOCK = threading.Lock()
 PODCAST_VOICES = {"Charon", "Fenrir", "Aoede", "Kore", "Puck", "Zephyr", "Leda", "Orus"}
-PODCAST_TEXT_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]
+PODCAST_TEXT_MODELS = ["gemini-3-flash-preview", "gemini-3.1-flash-lite-preview", "gemini-3.1-flash-lite", "gemini-flash-latest"]
 PODCAST_TTS_MODEL = "gemini-2.5-flash-preview-tts"
 PODCAST_STYLES = {
     "friendly": "گفتگوی دوستانه و صمیمی، مثل یک پادکست گرم و سرگرم‌کننده",
@@ -1412,7 +1412,7 @@ def _podcast_gemini_text(system_text, user_text, models, temperature=0.8, max_to
             r = _HTTP.post(
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
-                json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "system", "content": system_text}, {"role": "user", "content": user_text}], "max_tokens": max_tokens},
+                json={"model": "openai/gpt-oss-120b", "messages": [{"role": "system", "content": system_text}, {"role": "user", "content": user_text}], "max_tokens": max_tokens},
                 timeout=25,
             )
             if r.status_code == 200:

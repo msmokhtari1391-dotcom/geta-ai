@@ -75,7 +75,7 @@ def refresh_models():
     refresh_gemini()
 
 
-GEMINI_MODELS = ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"]
+GEMINI_MODELS = ["gemini-3.1-flash-lite-preview", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-flash-lite-latest"]
 
 
 def gen_config(model, temp, max_tokens, think=False):
