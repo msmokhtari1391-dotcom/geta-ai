@@ -74,3 +74,5 @@ data/*.sqlite*
 *.mp4
 *.wav
 *.mp3
+.vercel
+.env*
