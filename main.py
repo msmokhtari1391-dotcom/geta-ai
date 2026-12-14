@@ -1329,7 +1329,7 @@ os.makedirs(PODCAST_DIR, exist_ok=True)
 _PODCAST_JOBS = {}
 _PODCAST_LOCK = threading.Lock()
 PODCAST_VOICES = {"Charon", "Fenrir", "Aoede", "Kore", "Puck", "Zephyr", "Leda", "Orus"}
-PODCAST_TEXT_MODELS = ["gemini-3.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest"]
+PODCAST_TEXT_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]
 PODCAST_TTS_MODEL = "gemini-2.5-flash-preview-tts"
 PODCAST_STYLES = {
     "friendly": "گفتگوی دوستانه و صمیمی، مثل یک پادکست گرم و سرگرم‌کننده",
@@ -1396,7 +1396,7 @@ def _podcast_gemini_text(system_text, user_text, models, temperature=0.8, max_to
                 hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
                 url = _gemini_endpoint_urls(gm, "generateContent", sse=False, api_key=g_key)[0]
                 req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=hdrs, method="POST")
-                with urllib.request.urlopen(req, timeout=45) as resp:
+                with urllib.request.urlopen(req, timeout=20) as resp:
                     d = json.loads(resp.read().decode("utf-8"))
                 parts = (d.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
                 txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
@@ -1404,6 +1404,8 @@ def _podcast_gemini_text(system_text, user_text, models, temperature=0.8, max_to
                     return txt
             except Exception as e:
                 print(f"[Geta Podcast] script {gm} err:", e, flush=True)
+                if "404" in str(e):
+                    break
     # Groq fallback if Gemini text fails
     if GROQ_KEY and _HTTP is not None:
         try:
@@ -1411,14 +1413,30 @@ def _podcast_gemini_text(system_text, user_text, models, temperature=0.8, max_to
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
                 json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "system", "content": system_text}, {"role": "user", "content": user_text}], "max_tokens": max_tokens},
-                timeout=35,
+                timeout=25,
             )
             if r.status_code == 200:
                 txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
                 if txt:
                     return txt
-        except Exception:
-            pass
+        except Exception as e:
+            print("[Geta Podcast] groq fallback err:", e, flush=True)
+    # OpenRouter fallback
+    or_key = os.environ.get("OPENROUTER_KEY", "")
+    if or_key and _HTTP is not None:
+        try:
+            r = _HTTP.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={"Authorization": f"Bearer {or_key}", "Content-Type": "application/json"},
+                json={"model": "google/gemini-2.5-flash", "messages": [{"role": "system", "content": system_text}, {"role": "user", "content": user_text}], "max_tokens": max_tokens},
+                timeout=25,
+            )
+            if r.status_code == 200:
+                txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
+                if txt:
+                    return txt
+        except Exception as e:
+            print("[Geta Podcast] openrouter fallback err:", e, flush=True)
     raise RuntimeError("تولید سناریوی پادکست ناموفق بود.")
 
 

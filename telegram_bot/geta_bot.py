@@ -1252,6 +1252,10 @@ def _find_mentioned_target_user(cid, m, rest):
         for u in u_map.values():
             if isinstance(u, dict) and _is_vega_user(u):
                 return u
+        c = chat_data(cid)
+        kv = c.get("known_vega_user")
+        if isinstance(kv, dict) and kv.get("id"):
+            return kv
     return None
 
 
@@ -1277,6 +1281,18 @@ def on_message(m):
 
     # هر پیام یا ریپلای از هدف‌های قفل‌شده (یا @VegaAI_app اگه میوت نشده باشه) -> بررسی عکس/گیف/کپشن/متن + صبر تا ادیت نهایی استریم
     if not owner and uid != BOT_ID:
+        if _is_vega_user(user) and user.get("id"):
+            if c.get("known_vega_user", {}).get("id") != user.get("id"):
+                c["known_vega_user"] = user
+            if c.get("roast_vega_instruction") and str(uid) not in c.get("locked_targets", {}):
+                c.setdefault("locked_targets", {})[str(uid)] = {
+                    "name": G.uname(user),
+                    "username": str(user.get("username") or "").strip().lstrip("@").lower(),
+                    "instruction": c["roast_vega_instruction"],
+                    "roast": True,
+                    "at": time.time(),
+                }
+                save_db()
         if _is_roast_target(user, c, cid):
             if not any(k in m for k in _SERVICE_KEYS):
                 return _schedule_roast_target(c, cid, mid, user, rep, text, is_edit=False, msg_obj=m)
@@ -1300,6 +1316,7 @@ def on_message(m):
             save_db()
             return send(cid, f"حله {cn}، {removed.get('name', 'یارو')} رو ولش کردم 😏", reply_to=mid)
         locked.clear()
+        c.pop("roast_vega_instruction", None)
         _VEGA_MUTED_CIDS.add(str(cid))
         save_db()
         return send(cid, f"حله {cn}، کل‌کل رو بستم و ولش کردم 😏 هر وقت دوباره خواستی فقط روش ریپلای کن بگو «گتا دهنشو سرویس کن».", reply_to=mid)
@@ -1525,6 +1542,7 @@ def on_message(m):
             save_db()
             return send(cid, f"حله {cn}، {removed.get('name', 'یارو')} رو ولش کردم 😏", reply_to=mid)
         locked.clear()
+        c.pop("roast_vega_instruction", None)
         _VEGA_MUTED_CIDS.add(str(cid))
         save_db()
         return send(cid, f"حله {cn}، کل‌کل رو بستم و ولش کردم 😏 هر وقت دوباره خواستی فقط روش ریپلای کن بگو «گتا دهنشو سرویس کن».", reply_to=mid)
@@ -1605,6 +1623,11 @@ def on_message(m):
                 return _roast_target_reply(c, cid, target_mid, mentioned_u, {}, t_full, custom_instruction=rest, is_roast=is_roast_cmd)
             else:
                 return send(cid, f"حله {name}، روی {t_name} قفل کردم؛ اولین پیامی که بده می‌شورمش 😈", reply_to=mid)
+        elif ("وگا" in _norm_simple(rest) or "vega" in _norm_simple(rest)) and (_is_lock_cmd(rest) or wants_diss(rest) or diss_target(rest) not in (None, "self", "all")):
+            c["roast_vega_instruction"] = rest[:300]
+            _VEGA_MUTED_CIDS.discard(str(cid))
+            save_db()
+            return send(cid, f"حله {name}، روی وگا قفل کردم؛ اولین پیامی که بده مستقیم ریپلای می‌زنم و می‌شورمش 😈", reply_to=mid)
 
     # ---- 🎩 گپ با پاتریک جین ----
     if jane_text is not None:
