@@ -1611,7 +1611,8 @@ def _run_podcast_job(jid, email, p):
         if not source and not p["topic"]:
             raise RuntimeError("منبع معتبری پیدا نشد.")
         minutes = p["minutes"]
-        target_words = minutes * 125
+        # پادکست‌های فارسی معمولاً حدود ۱۳۵ تا ۱۵۰ کلمه در دقیقه هستند. برای اطمینان از زمان کافی، عدد را بالا می‌بریم.
+        target_words = minutes * 155
         style = PODCAST_STYLES.get(p["style"], PODCAST_STYLES["friendly"])
 
         topic_l = (p["topic"] or "")
@@ -1622,17 +1623,19 @@ def _run_podcast_job(jid, email, p):
         )) or p.get("style") in ("story", "analysis")
 
         if is_multi_voice:
-            max_turns = max(6, min(10, minutes * 3))
+            # افزایش تعداد نوبت‌ها برای پادکست‌های طولانی‌تر تا خسته‌کننده نشود
+            max_turns = max(8, minutes * 5)
             system = (
                 "تو «گتا» هستی؛ کارگردان و نویسنده‌ی حرفه‌ای پادکست‌های گفتگومحور، مناظره و داستانی به زبان فارسی.\n"
                 "این پادکست **دوصدا/چندصدا (زن و مرد)** با احساسات واقعی است. هر خط حتماً باید با یکی از این برچسب‌ها شروع شود:\n"
                 "- [Aoede]: گوینده یا کاراکتر زن (پرانرژی، احساسی، دقیق)\n"
                 "- [Charon]: گوینده یا کاراکتر مرد (گرم، مسلط، کاریزماتیک)\n"
-                "- [Fenrir]: کاراکتر مرد دوم (در صورت نیاز به نفر سوم؛ تند و چالشی)\n"
-                "- [Kore]: کاراکتر زن دوم (در صورت نیاز به نفر چهارم؛ آرام و صمیمی)\n\n"
+                "- [Fenrir]: کاراکتر مرد دوم (در صورت نیاز به نفر سوم)\n"
+                "- [Kore]: کاراکتر زن دوم (در صورت نیاز به نفر چهارم)\n\n"
                 "قوانین اجباری:\n"
                 "1. هر خط گفتگو را دقیقاً با [Aoede]: یا [Charon]: (و در صورت نیاز [Fenrir]: / [Kore]:) شروع کن تا صدای زن و مرد جدا پخش شود!\n"
-                f"2. بین {max_turns - 1} تا {max_turns} نوبت بنویس و کل متن حدود {target_words} کلمه باشد تا زمان پادکست به {minutes} دقیقه برسد.\n"
+                f"2. حتماً حدود {max_turns} نوبت گفتگو بنویس و کل متن حداقل {target_words} کلمه باشد تا زمان پادکست دقیقاً به {minutes} دقیقه برسد. "
+                "اگر متن کوتاه باشد، پادکست زود تمام می‌شود و کاربر ناراضی خواهد بود؛ پس مفصل و با جزئیات بنویس.\n"
                 "3. لحن کاملاً طبیعی، انسانی و پراحساس باشد (تعجب، هیجان، مکث، پرسش‌وپاسخ واقعی).\n"
                 "4. هیچ خطی بدون برچسب [Voice]: ننویس."
             )
@@ -1643,7 +1646,7 @@ def _run_podcast_job(jid, email, p):
                 "قوانین:\n"
                 "1. فقط متن گفتاری خالص بنویس: بدون عنوان، بدون مارک‌داون، بدون ایموجی و بدون پرانتز.\n"
                 f"2. لحن و سبک: {style} — با حس‌و‌حال انسانی و مکث‌های طبیعی.\n"
-                f"3. طول: حتماً حدود {target_words} کلمه بنویس تا زمانش حدود {minutes} دقیقه شود.\n"
+                f"3. طول: حتماً حداقل {target_words} کلمه بنویس تا زمانش دقیقاً {minutes} دقیقه شود. جزئیات و مثال‌های زیاد بزن تا متن طولانی و کامل باشد.\n"
                 "4. مقدمه‌ی گرم، بخش‌های منظم، و جمع‌بندی کوتاه با خداحافظی."
             )
 
@@ -1691,26 +1694,26 @@ def _run_podcast_job(jid, email, p):
         gemini_ok = True
         try:
             if speaker_turns:
-                # Split into at most 2 large blocks (one per API key) -> 0% chance of 429!
-                mid_pt = (len(speaker_turns) + 1) // 2 if len(speaker_turns) > 6 and len(GEMINI_KEYS) >= 2 else len(speaker_turns)
-                blocks = [speaker_turns[:mid_pt]] + ([speaker_turns[mid_pt:]] if mid_pt < len(speaker_turns) else [])
-                if len(blocks) == 2:
-                    results = list(_BG_POOL.map(lambda b_i: _podcast_multi_tts_pcm(b_i[1], key_idx=b_i[0]), list(enumerate(blocks))))
-                    for raw, sr in results:
-                        pcm_parts.append(raw)
-                        sr_final = sr or sr_final
-                else:
-                    raw, sr = _podcast_multi_tts_pcm(blocks[0], key_idx=0)
+                # موازی‌سازی بیشتر برای افزایش سرعت تولید: تقسیم گفتگو به بلوک‌های ۳ تایی
+                block_size = 3
+                blocks = [speaker_turns[i : i + block_size] for i in range(0, len(speaker_turns), block_size)]
+                
+                def _synth_block(idx_and_block):
+                    idx, b = idx_and_block
+                    # توزیع بلوک‌ها بین کلیدهای موجود برای جلوگیری از محدودیت نرخ (Rate Limit)
+                    return _podcast_multi_tts_pcm(b, key_idx=idx)
+
+                results = list(_BG_POOL.map(_synth_block, list(enumerate(blocks))))
+                for raw, sr in results:
                     pcm_parts.append(raw)
                     sr_final = sr or sr_final
             else:
-                # Single narrator: send in at most 2 large chunks sequentially/across 2 keys
-                single_chunks = _podcast_chunks(script, max_len=1600)
-                for idx, ch in enumerate(single_chunks[:3]):
-                    raw, sr = _podcast_tts_pcm(ch, p["voice"], emotion_hint="warm engaging storytelling")
+                # تک‌نفره: ارسال بلوک‌های بزرگتر برای حفظ پیوستگی لحن
+                single_chunks = _podcast_chunks(script, max_len=1800)
+                results = list(_BG_POOL.map(lambda c_idx: _podcast_tts_pcm(c_idx[1], p["voice"], emotion_hint="warm engaging storytelling"), list(enumerate(single_chunks))))
+                for raw, sr in results:
                     pcm_parts.append(raw)
                     sr_final = sr or sr_final
-                    _podcast_set(jid, progress=20 + int(72 * (idx + 1) / len(single_chunks)), done_chunks=idx + 1)
         except Exception as gem_tts_err:
             print("[Geta Podcast] Falling back to Edge Neural MP3 TTS:", gem_tts_err, flush=True)
             gemini_ok = False
