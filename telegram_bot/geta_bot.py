@@ -90,11 +90,25 @@ _VEGA_MUTED_CIDS = set()  # فقط در رم (با ری‌استارت سرور 
 def _is_vega_user(user):
     if not user:
         return False
+    # یوزرنیم یا باتِ هدف (Vega AI)
     un = str(user.get("username") or "").strip().lstrip("@").lower()
     if ROAST_TARGET_BOT and un and (un == ROAST_TARGET_BOT or "vega" in un):
         return True
-    full_name = (str(user.get("first_name") or "") + " " + str(user.get("last_name") or "")).strip().lower()
-    return "vega" in full_name
+    first = str(user.get("first_name") or "").strip().lower()
+    last = str(user.get("last_name") or "").strip().lower()
+    full_name = (first + " " + last).strip()
+    # شناسایی وگا از روی اسم (معمولاً Vega AI یا Vega Agent هستن)
+    if "vega" in full_name or "وگا" in full_name:
+        return True
+    return False
+
+
+def _find_target_last_mid(cid, t_uid):
+    """پیدا کردن آخرین آیدی پیامِ کاربر هدف در این چت از روی کش."""
+    with _MSG_CACHE_LOCK:
+        matches = [mid for (c_id, mid), m in MSG_CACHE.items() 
+                   if c_id == str(cid) and str(m.get("user", {}).get("id")) == str(t_uid)]
+    return max(matches) if matches else None
 
 
 def _is_roast_target(user, c=None, cid=None):
@@ -210,7 +224,7 @@ def _get_fresh_reply(cid, rep):
     return merged
 
 
-def _is_placeholder_text(text):
+def _is_placeholder_text(text, is_locked_target=False):
     """تشخیص پیام‌های وضعیت/ایجنت/لودینگ یا صرفاً کاراکترهای نامرئی."""
     t = _strip_invisible(text)
     if not t:
@@ -219,10 +233,15 @@ def _is_placeholder_text(text):
         return True
     if _AGENT_STATUS_PAT.search(t):
         fa_chars = len(re.findall(r"[\u0600-\u06FF]", t))
+        # اگه هدف قفل‌شده است و حتی یه ذره فارسی داره (مثل «در حال...»)، بازم ریپلای بزن تا ساکت نمونه
+        if is_locked_target and fa_chars > 2:
+            return False
         if fa_chars < 15:
             return True
     if _PLACEHOLDER_PAT.search(t) and len(t) < 180:
         fa_chars = len(re.findall(r"[\u0600-\u06FF]", t))
+        if is_locked_target and fa_chars > 2:
+            return False
         if fa_chars < 15 or "در حال" in t or "لود کردن" in t:
             return True
     return False
@@ -427,8 +446,9 @@ def _schedule_roast_target(c, cid, mid, user, rep, text, is_edit=False, msg_obj=
     key = (str(cid), mid)
     raw_text = (text or "").strip()
     has_m = _has_media(msg_obj)
+    is_locked = _is_roast_target(user, c, cid)
     is_empty_non_media = (not _strip_invisible(raw_text)) and (not has_m)
-    is_ph = True if is_empty_non_media else (False if has_m else _is_placeholder_text(raw_text))
+    is_ph = True if is_empty_non_media else (False if has_m else _is_placeholder_text(raw_text, is_locked_target=is_locked))
 
     print(
         f"[TG-TARGET] {'EDIT' if is_edit else 'MSG'} cid={cid} mid={mid} "
@@ -480,7 +500,8 @@ def _schedule_roast_target(c, cid, mid, user, rep, text, is_edit=False, msg_obj=
                 _PENDING_ROASTS.pop(key, None)
                 cur_text = (cur.get("text") or "").strip()
                 cur_has_media = bool(cur.get("has_media"))
-                if not cur_has_media and (not _strip_invisible(cur_text) or _is_placeholder_text(cur_text)):
+                is_locked_worker = _is_roast_target(cur["user"], cur["c"], cur["cid"])
+                if not cur_has_media and (not _strip_invisible(cur_text) or _is_placeholder_text(cur_text, is_locked_target=is_locked_worker)):
                     print(f"[TG-TARGET] dropped unedited placeholder/empty mid={mid}", flush=True)
                     return
                 if key in _ROASTED_MIDS:
@@ -1548,6 +1569,7 @@ def on_message(m):
             typing(cid)
             rep_raw = _extract_raw_text(rep)
             rep_msg_text = _build_full_content(cid, rep, raw_text=rep_raw, inspect_media=True) or rep_raw or "[پیام]"
+            # حتماً روی پیام خودِ طرف ریپلای بزن تا بفهمه با اونی
             return _roast_target_reply(
                 c, cid, rep.get("message_id"), rep_from, {}, rep_msg_text,
                 custom_instruction=rest, is_roast=is_roast_cmd
@@ -1571,7 +1593,18 @@ def on_message(m):
             if _is_vega_user(mentioned_u):
                 _VEGA_MUTED_CIDS.discard(str(cid))
             save_db()
-            return send(cid, f"حله {name}، روی {t_name} قفل کردم و هر پیامی (متن، عکس، گیف یا استیکر) بده دقیقاً دستورت رو روش اجرا می‌کنم 😈", reply_to=mid)
+            # پیدا کردن آخرین پیامش برای ریپلای کردن
+            target_mid = _find_target_last_mid(cid, t_uid)
+            if target_mid:
+                send(cid, f"حله {name}، روی {t_name} قفل کردم و هر پیامی بده دقیقاً دستورت رو روش اجرا می‌کنم 😈", reply_to=target_mid)
+                # اولین دیس رو هم همین الان بده
+                with _MSG_CACHE_LOCK:
+                    m_cached = MSG_CACHE.get((str(cid), target_mid)) or {}
+                t_raw = m_cached.get("text") or ""
+                t_full = _build_full_content(cid, m_cached.get("m") or {}, raw_text=t_raw) or t_raw or "[پیام]"
+                return _roast_target_reply(c, cid, target_mid, mentioned_u, {}, t_full, custom_instruction=rest, is_roast=is_roast_cmd)
+            else:
+                return send(cid, f"حله {name}، روی {t_name} قفل کردم؛ اولین پیامی که بده می‌شورمش 😈", reply_to=mid)
 
     # ---- 🎩 گپ با پاتریک جین ----
     if jane_text is not None:
@@ -1610,7 +1643,19 @@ def on_message(m):
         target = {"name": tgt_name, "text": ""}
     if target:
         typing(cid)
-        reply_to = rep.get("message_id") if (other and target["name"] not in ("self", "all")) else mid
+        # اگه روی کسی ریپلای زده که همون مخاطب جوابه، یا کلاً یک نفر قفل شده توی چت، روی همون ریپلای بزن
+        reply_to = rep.get("message_id") if (other and target["name"] not in ("self", "all")) else None
+        if not reply_to and target["name"] not in ("self", "all"):
+            # اگه ریپلای نزده ولی فقط یک نفر قفل شده، آخرین پیام اون رو پیدا کن
+            locked = c.get("locked_targets") or {}
+            if len(locked) == 1:
+                t_uid = list(locked.keys())[0]
+                reply_to = _find_target_last_mid(cid, t_uid)
+        
+        # اگه هیچکدوم نبود، روی پیام خودِ کاربر ریپلای بزن
+        if not reply_to:
+            reply_to = mid
+            
         wait_id = msg_id(send(cid, random.choice(WAITS), reply_to=reply_to))
         mode = eff_mode(c)
         if is_general_reply_cmd:
