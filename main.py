@@ -4570,6 +4570,10 @@ def _launch_telegram_bot_bg():
                     local_ver = h.hexdigest()[:16]
                     vercel_ver = (vv.json() or {}).get("version")
                     if vercel_ver == local_ver:
+                        try:
+                            _rq.get("https://ai-geta.vercel.app/api/tg/realgetabot?action=set_webhook", timeout=6)
+                        except Exception:
+                            pass
                         time.sleep(60)
                         continue
             except Exception:

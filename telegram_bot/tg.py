@@ -49,26 +49,17 @@ def _txt(text):
 def send(cid, text, reply_to=None, markup=None):
     p = {"chat_id": cid, "text": _txt(text)}
     if reply_to:
-        # استفاده از فرمت جدید reply_parameters برای اطمینان از ریپلای صحیح در همه کلاینت‌ها
-        p["reply_parameters"] = {
-            "message_id": reply_to,
-            "chat_id": cid,
-            "allow_sending_without_reply": True
-        }
+        p["reply_to_message_id"] = int(reply_to)
+        p["allow_sending_without_reply"] = True
     if markup:
         p["reply_markup"] = markup
-    
+
     res = call("sendMessage", **p)
-    # اگر با متد جدید خطا داد (مثلاً در کلاینت‌های قدیمی بله)، با متد قدیمی تلاش کن
     if reply_to and not res.get("ok"):
-        print(f"[TG] send reply_parameters failed cid={cid} reply_to={reply_to}: {res}", flush=True)
-        p.pop("reply_parameters", None)
-        p["reply_to_message_id"] = reply_to
+        print(f"[TG] send reply_to_message_id failed cid={cid} reply_to={reply_to}: {res}", flush=True)
+        p.pop("reply_to_message_id", None)
+        p.pop("allow_sending_without_reply", None)
         res = call("sendMessage", **p)
-        if not res.get("ok"):
-            print(f"[TG] send reply_to_message_id failed cid={cid} reply_to={reply_to}: {res}", flush=True)
-            p.pop("reply_to_message_id", None)
-            res = call("sendMessage", **p)
     return res
 
 
