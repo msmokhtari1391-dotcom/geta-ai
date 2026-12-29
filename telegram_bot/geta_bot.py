@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # Geta (گتا) - Telegram bot
+import base64
 import hashlib
 import hmac
 import json
@@ -372,6 +373,32 @@ def _media_candidates(m):
     return cands
 
 
+def _tinyasr_transcribe(raw, mime):
+    """تبدیل ویس به متن با TinyASR تلگرام (مدل فارسی fa) روی ai-geta؛ خطا = رشته خالی و فال‌بک به تحلیل قبلی."""
+    try:
+        import requests as _rq
+        url = os.environ.get("TINYASR_URL", "https://ai-geta.vercel.app/api/tinyasr")
+        secret = os.environ.get("TINYASR_SECRET") or TELEGRAM_BOT_TOKEN or ""
+        headers = {"Content-Type": "application/json"}
+        if secret:
+            headers["x-geta-tinyasr"] = hashlib.sha256(secret.encode()).hexdigest()
+        r = _rq.post(url, json={
+            "audio_base64": base64.b64encode(raw).decode("ascii"),
+            "mime": mime or "audio/ogg",
+        }, headers=headers, timeout=55)
+        if r.status_code != 200:
+            print(f"[TINYASR] http {r.status_code}: {r.text[:200]}", flush=True)
+            return ""
+        data = r.json() or {}
+        text = str(data.get("text") or "").strip()
+        if text:
+            print(f"[TINYASR] fa ok ({data.get('duration_sec')}s, {data.get('ms')}ms): {text[:80]}", flush=True)
+        return text
+    except Exception as e:
+        print(f"[TINYASR] error: {e}", flush=True)
+        return ""
+
+
 def _inspect_message_media(m, caption=""):
     """دانلود عکس/گیف/استیکر/ویدیو/ویس از تلگرام و بررسی محتوا و متن داخلش با هوش مصنوعی گتا."""
     cands = _media_candidates(m)
@@ -406,7 +433,13 @@ def _inspect_message_media(m, caption=""):
         elif low_p.endswith(".mp3"):
             eff_mime = "audio/mpeg"
 
-        desc = analyze_media(raw, mime_type=eff_mime, media_kind=kind, caption=caption, extra_hint=hint)
+        desc = ""
+        if kind == "ویس" or eff_mime.startswith("audio/"):
+            transcript = _tinyasr_transcribe(raw, eff_mime)
+            if transcript:
+                desc = f"متن ویس (TinyASR فارسی): «{transcript}»"
+        if not desc:
+            desc = analyze_media(raw, mime_type=eff_mime, media_kind=kind, caption=caption, extra_hint=hint)
         if desc:
             formatted = f"[محتوای {kind} ارسالی: {desc}]"
             with _MEDIA_CACHE_LOCK:

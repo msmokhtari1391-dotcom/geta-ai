@@ -1,25 +1,40 @@
 {
-  "headers": [
-    {
-      "source": "/",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
-      ]
-    },
-    {
-      "source": "/index.html",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
-      ]
-    }
-  ],
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index.py" }
-  ],
   "crons": [
     {
       "path": "/api/cron/renew-remind",
       "schedule": "0 6 * * *"
+    }
+  ],
+  "functions": {
+    "api/tinyasr.mjs": {
+      "maxDuration": 60,
+      "memory": 1024
+    }
+  },
+  "headers": [
+    {
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ],
+      "source": "/"
+    },
+    {
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ],
+      "source": "/index.html"
+    }
+  ],
+  "rewrites": [
+    {
+      "destination": "/api/index.py",
+      "source": "/api/((?!tinyasr$).*)"
     }
   ]
 }
