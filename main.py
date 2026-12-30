@@ -2771,7 +2771,12 @@ class GetaHandler(BaseHTTPRequestHandler):
     def _handle_chat_stream(self, email, u, body):
         messages = body.get("messages", [])
         mode_key = body.get("modeKey", "normal")
-        tier = body.get("tier", "Auto")
+        is_live = bool(body.get("live"))
+        _last_txt0 = (messages[-1].get("text") or "") if messages else ""
+        live_lang = str(body.get("live_lang") or ("fa" if re.search(r"[\u0600-\u06FF]", _last_txt0) else "fa")).lower()
+        if live_lang not in ("fa", "en"):
+            live_lang = "fa"
+        tier = "Auto" if is_live else body.get("tier", "Auto")
         if tier not in MODEL_ROUTING:
             tier = "Auto"
         if mode_key == "evil":
@@ -2831,7 +2836,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             pass
 
         # Smart server-side Podcast MP3 generation when user asks for a podcast directly in chat!
-        if mode_key != "evil" and self._detect_podcast_intent(last_user_txt):
+        if not is_live and mode_key != "evil" and self._detect_podcast_intent(last_user_txt):
             emit({"status": "🎙 در حال نوشتن سناریو و ساخت فایل صوتی MP3 پادکست..."})
             att_texts = []
             for a in (messages[-1].get("attachments") or []) if messages else []:
@@ -2878,7 +2883,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             for a in last_atts
             if isinstance(a, dict) and a.get("type") == "image" and a.get("base64")
         ]
-        if mode_key != "evil" and self._detect_image_intent(last_user_txt, bool(ref_imgs)):
+        if not is_live and mode_key != "evil" and self._detect_image_intent(last_user_txt, bool(ref_imgs)):
             emit({"status": "در حال ادیت تصویر رفرنس..." if ref_imgs else "در حال ساخت تصویر HD..."})
             img_code, img_res = self._generate_image_core(
                 email,
@@ -2898,17 +2903,17 @@ class GetaHandler(BaseHTTPRequestHandler):
                 pass
             return
 
-        is_market_query = bool(re.search(
+        is_market_query = (not is_live) and bool(re.search(
             r"(دلار|تتر|قیمت|ارز|بیت‌?کوین|اتریوم|طلا|سکه|یورو|درهم|پوند|نمودار|چارت|dollar|usdt|btc|eth|gold|coin|eur|chart|market)",
             last_user_txt,
             re.IGNORECASE,
         ))
-        needs_live_search = bool(re.search(
+        needs_live_search = (not is_live) and bool(re.search(
             r"(قیمت|دلار|تتر|طلا|سکه|بیت‌?کوین|ارز|اخبار|خبر|آب‌?و‌?هوا|هوا|نتیجه بازی|امروز|چندمه|کتاب|درس اول|درس دوم|درس سوم|پایه نهم|پایه هشتم|پایه هفتم|عربی نهم|علوم نهم|price|dollar|weather|news|today)",
             last_user_txt,
             re.IGNORECASE,
         ))
-        is_textbook_query = bool(re.search(
+        is_textbook_query = (not is_live) and bool(re.search(
             r"(کتاب|درس|صفحه|تمرین|پایه نهم|پایه هشتم|پایه هفتم|عربی|علوم|ریاضی|فارسی|اجتماعی|پیام‌?های آسمان|گام به گام|textbook|منبع|آپلود)",
             last_user_txt,
             re.IGNORECASE,
@@ -3025,7 +3030,7 @@ class GetaHandler(BaseHTTPRequestHandler):
         if (u.get("custom_gem") or "").strip():
             extra_live += f"\n[USER CUSTOM INSTRUCTIONS]: {str(u.get('custom_gem'))[:1500]}"
 
-        is_coding_req = bool(re.search(
+        is_coding_req = (not is_live) and bool(re.search(
             r"(کد|html|css|javascript|python|بازی|سایت|اپلیکیشن|طراحی کن|بساز|کانواس|canvas|game|script|code|app|ui|react|صفحه وب|داشبورد)",
             last_user_txt,
             re.IGNORECASE,
@@ -3066,8 +3071,26 @@ class GetaHandler(BaseHTTPRequestHandler):
                 evil_extra += "\nاگه کاربر کد خواسته، کد کامل و تمیز رو توی بلوک ``` بذار و لحن رفیقانه/لاتی رو هم حفظ کن."
             evil_ctx = self._build_bale_evil_setup(email, user_name, last_user_txt, messages, extra_ctx=evil_extra)
 
-        if evil_ctx is not None:
-            sys_inst = evil_ctx["system"]
+        live_sys = (
+            "[GETA LIVE VOICE CALL — HIGHEST PRIORITY, overrides everything else]\n"
+            "You are in a real-time LIVE VOICE conversation right now. The user hears you speak aloud: "
+            "every word you write is immediately spoken by Persian TTS. You DO have a voice in this mode. "
+            "NEVER say you are text-only, cannot speak, have no real voice, or offer to make an MP3/file instead. "
+            "If asked to speak, just answer naturally out loud.\n"
+            + ("Reply ONLY in fluent colloquial Tehran Persian (فارسی محاوره‌ای تهرانی), even if the user typed. "
+               "Keep it SHORT for speech: 1-3 short sentences, max about 45 words unless they explicitly ask for detail. "
+               "Start with the answer immediately, no intro, no self-introduction.\n"
+               if live_lang == "fa" else
+               "Reply ONLY in natural spoken English. Keep it SHORT: 1-3 short sentences, max about 45 words unless asked for detail. Start with the answer immediately.\n")
+            + "Spoken style only: no markdown, no lists, no headings, no code blocks, no emoji, no links. "
+            f"Your name is {u.get('geta_name') or 'Geta'}; the user's account name is {user_name} — use only that name, no nicknames. "
+            "Be warm, quick and natural like a friend on a call. Ask at most one short follow-up question."
+            + (("\n[MEMORY]: " + "; ".join(_mem_notes[-12:])) if _mem_notes else "")
+        )
+        if is_live and evil_ctx is None:
+            sys_inst = live_sys
+        elif evil_ctx is not None:
+            sys_inst = evil_ctx["system"] + ("\n\n" + live_sys if is_live else "")
         else:
             self_awareness = (
                 f"\n\n[GETA IDENTITY & RULES]:\n"
@@ -3093,7 +3116,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             )
 
         # Build Gemini & OpenAI messages (prepending Bale evil few-shot turns when in evil mode!)
-        recent_slice = messages[-8:]
+        recent_slice = messages[-6:] if is_live else messages[-8:]
         gem_contents = []
         if evil_ctx and evil_ctx.get("shots"):
             for sq, sa in evil_ctx["shots"]:
@@ -3261,7 +3284,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                 gq_models = spec.get("groq") or ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
                 nv_models = spec.get("nvidia") or ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b"]
                 t_fast = 0.35 if is_coding_req else spec["temp"]
-                tok_fast = 32768 if (is_coding_req or tier == "Hydrogen") else 8192
+                tok_fast = 240 if is_live else (32768 if (is_coding_req or tier == "Hydrogen") else 8192)
 
                 # For unrestricted adult/political/scenario topics, prefer Groq/Cerebras/NVIDIA open-weights first (zero preachy refusals)
                 if is_unrestricted_topic and not is_coding_req:
@@ -3305,7 +3328,8 @@ class GetaHandler(BaseHTTPRequestHandler):
             # 1) PRIMARY GEMINI STREAMING ROUTE (DUAL-KEY POOL + _GOOD_GEM CACHE)
             if active_gem_keys:
                 gem_models_ordered = (
-                    list(_BA.GEMINI_MODELS) if (mode_key == "evil" and _BA) else list(spec["gemini"])
+                    list(_BA.GEMINI_MODELS) if (mode_key == "evil" and _BA)
+                    else (["gemini-flash-lite-latest", "gemini-3-flash-preview"] if is_live else list(spec["gemini"]))
                 )
                 if _GOOD_GEM["model"] in gem_models_ordered and tier == "Auto":
                     gem_models_ordered.remove(_GOOD_GEM["model"])
@@ -3316,7 +3340,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                     key_indices.remove(_GOOD_GEM["key_idx"])
                     key_indices.insert(0, _GOOD_GEM["key_idx"])
 
-                gem_read_t = 14 if (spec["think"] or is_coding_req) else 5
+                gem_read_t = 6 if is_live else (14 if (spec["think"] or is_coding_req) else 5)
                 for model_name in gem_models_ordered:
                     if _is_provider_cooled("gem:" + model_name):
                         continue
@@ -3333,7 +3357,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                                 is_pro = "pro" in model_name.lower()
                                 gen_cfg = {
                                     "temperature": 0.85 if mode_key == "evil" else (0.45 if is_coding_req else spec["temp"]),
-                                    "maxOutputTokens": 32768 if (is_coding_req or tier in ("Hydrogen", "Argon")) else (1600 if (evil_ctx and evil_ctx.get("helper")) else (700 if mode_key == "evil" else 16384)),
+                                    "maxOutputTokens": 240 if is_live else (32768 if (is_coding_req or tier in ("Hydrogen", "Argon")) else (1600 if (evil_ctx and evil_ctx.get("helper")) else (700 if mode_key == "evil" else 16384))),
                                 }
                                 if "2.5" in model_name or is_pro or spec["think"]:
                                     tb = 512 if (spec["think"] and mode_key != "evil") else (256 if is_pro else 0)
@@ -3462,7 +3486,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                         "https://api.groq.com/openai/v1/chat/completions",
                         GROQ_KEY,
                         spec.get("groq") or ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
-                        or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
+                        or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=240 if is_live else 8192,
                         read_timeout=6,
                     ):
                         emit({"done": True})
@@ -3473,12 +3497,12 @@ class GetaHandler(BaseHTTPRequestHandler):
                         "https://api.cerebras.ai/v1/chat/completions",
                         CEREBRAS_KEY,
                         spec.get("cerebras") or ["gpt-oss-120b", "qwen-3.8-27b"],
-                        or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
+                        or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=240 if is_live else 8192,
                         read_timeout=6,
                     ):
                         emit({"done": True})
                         return
-                if _try_nvidia_pool(spec.get("nvidia") or ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b"], max_tok=8192, r_timeout=10):
+                if _try_nvidia_pool(spec.get("nvidia") or ["nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3-ultra-550b-a55b"], max_tok=240 if is_live else 8192, r_timeout=10):
                     emit({"done": True})
                     return
                 if CLOUDFLARE_AI_URL and _stream_openai_compat(
@@ -3486,7 +3510,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                     CLOUDFLARE_AI_URL,
                     CLOUDFLARE_AI_TOKEN,
                     spec.get("cloudflare") or ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-3.1-8b-instruct-fast"],
-                    or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=8192,
+                    or_msgs, emit, mode_key=mode_key, default_temp=spec["temp"], max_tokens=240 if is_live else 8192,
                     read_timeout=10,
                 ):
                     emit({"done": True})
@@ -3499,7 +3523,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                     "https://api.tokenrouter.com/v1/chat/completions",
                     TOKENROUTER_KEY,
                     ["google/gemini-4-neon", "qwen/qwen3.8-flash", "deepseek/deepseek-v3.2"],
-                    or_msgs, emit, mode_key=mode_key, default_temp=0.45 if is_coding_req else spec["temp"], max_tokens=16384,
+                    or_msgs, emit, mode_key=mode_key, default_temp=0.45 if is_coding_req else spec["temp"], max_tokens=240 if is_live else 16384,
                     keepalive_fn=keepalive, read_timeout=10,
                 ):
                     emit({"done": True})
@@ -3549,7 +3573,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                             "model": mid,
                             "messages": or_msgs,
                             "temperature": or_temp,
-                            "max_tokens": 1600 if (evil_ctx and evil_ctx.get("helper")) else (700 if mode_key == "evil" else 8192),
+                            "max_tokens": 240 if is_live else (1600 if (evil_ctx and evil_ctx.get("helper")) else (700 if mode_key == "evil" else 8192)),
                             "stream": True,
                         }
                         or_hdrs = {
@@ -3936,6 +3960,31 @@ class GetaHandler(BaseHTTPRequestHandler):
         if req_voice not in allowed_voices:
             req_voice = "Aoede"
 
+        # 0) FAST Persian Edge Neural TTS first (fa-IR, ~sub-second first audio on Vercel;
+        #    Gemini TTS below was the slow path that made Live feel broken).
+        if tl == "fa":
+            try:
+                import asyncio as _aio
+                import edge_tts as _edge
+                _ev = "fa-IR-DilaraNeural" if req_voice in ("Aoede", "Kore", "Zephyr", "Leda") else "fa-IR-FaridNeural"
+                async def _edge_synth():
+                    _buf = bytearray()
+                    _comm = _edge.Communicate(text[:600], _ev, rate="+14%")
+                    async for _ch in _comm.stream():
+                        if _ch.get("type") == "audio":
+                            _buf.extend(_ch["data"])
+                    return bytes(_buf)
+                _loop = _aio.new_event_loop()
+                try:
+                    _mp3 = _loop.run_until_complete(_aio.wait_for(_edge_synth(), timeout=7))
+                finally:
+                    _loop.close()
+                if _mp3 and len(_mp3) > 800:
+                    return self._send_json(200, {"ok": True, "mime": "audio/mpeg",
+                        "data": base64.b64encode(_mp3).decode("ascii"), "engine": "edge-fa"})
+            except Exception as _ee:
+                print("[Geta TTS] Edge fa err, falling back to Gemini:", _ee, flush=True)
+
         # 1) Gemini Neural TTS (supports natural Tehran Persian & English!)
         tts_prompt = (
             f"با لهجه فارسی کاملاً طبیعی، گرم، باکلاس و محاوره‌ای تهرانی (ایران)، دقیقاً فقط همین متن را بدون هیچ کلمه اضافه‌ای بخوان:\n{text[:750]}"
@@ -3957,7 +4006,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                 url = _gemini_endpoint_urls("gemini-2.5-flash-preview-tts", "generateContent", sse=False, api_key=g_key)[0]
                 hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
                 if _HTTP is not None:
-                    resp = _HTTP.post(url, headers=hdrs, json=tts_payload, timeout=(4, 16))
+                    resp = _HTTP.post(url, headers=hdrs, json=tts_payload, timeout=(3, 10))
                     if resp.status_code != 200:
                         raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:140]}")
                     td = resp.json()
@@ -3990,8 +4039,8 @@ class GetaHandler(BaseHTTPRequestHandler):
                 if "429" in str(e) or "quota" in str(e).lower():
                     _PROVIDER_COOLDOWN[f"gemtts_quota:{g_idx}"] = time.time() + 45.0
 
-        # 2) Fallback: Google Translate TTS (currently works cleanly for English text)
-        if tl == "en":
+        # 2) Fallback: Google Translate TTS
+        if True:
             chunks = []
             rem = text
             while rem:
@@ -4014,8 +4063,8 @@ class GetaHandler(BaseHTTPRequestHandler):
                     return None
                 q_enc = urllib.request.quote(piece)
                 for tts_url in (
-                    f"https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=en&q={q_enc}",
-                    f"https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q={q_enc}",
+                    f"https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl={tl}&q={q_enc}",
+                    f"https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={tl}&q={q_enc}",
                 ):
                     try:
                         greq = urllib.request.Request(
