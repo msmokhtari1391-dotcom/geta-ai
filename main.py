@@ -1823,6 +1823,30 @@ class GetaHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": str(e)})
             return
 
+        if path.startswith("/assets/"):
+            rel = path[len("/assets/"):]
+            fpath = os.path.normpath(os.path.join(PUBLIC_DIR, "assets", rel))
+            assets_root = os.path.normpath(os.path.join(PUBLIC_DIR, "assets"))
+            if not fpath.startswith(assets_root + os.sep) or not os.path.isfile(fpath):
+                return self._send_json(404, {"ok": False, "error": "Asset not found"})
+            ext = fpath.rsplit(".", 1)[-1].lower()
+            ctype = {"woff2": "font/woff2", "woff": "font/woff", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+                     "png": "image/png", "webp": "image/webp", "svg": "image/svg+xml",
+                     "css": "text/css", "js": "text/javascript"}.get(ext, "application/octet-stream")
+            try:
+                with open(fpath, "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception as e:
+                self._send_json(500, {"ok": False, "error": str(e)})
+            return
+
         if path.startswith("/api/media/"):
             fname = os.path.basename(path[len("/api/media/"):])
             fpath = os.path.join(MEDIA_DIR, fname)
@@ -2466,7 +2490,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                 if "memory_notes" in body:
                     _mn = body.get("memory_notes") or []
                     body["memory_notes"] = [str(x).strip()[:300] for x in _mn if str(x).strip()][-80:] if isinstance(_mn, list) else []
-                allowed_keys = ("name", "voice_name", "voice_lang", "custom_gem", "ambient_anim", "theme", "notifications", "avatar_color", "avatar_img", "notebooks", "gems", "geta_name", "geta_avatar", "memory_notes")
+                allowed_keys = ("name", "voice_name", "voice_lang", "custom_gem", "ambient_anim", "theme", "notifications", "avatar_color", "avatar_img", "notebooks", "gems", "geta_name", "geta_avatar", "memory_notes", "ui_lang")
                 for k in allowed_keys:
                     if k in body:
                         cur_u[k] = body[k]

@@ -34,6 +34,10 @@
   "rewrites": [
     {
       "destination": "/api/index.py",
+      "source": "/assets/:path*"
+    },
+    {
+      "destination": "/api/index.py",
       "source": "/api/((?!tinyasr$).*)"
     }
   ]
