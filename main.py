@@ -2056,6 +2056,26 @@ class GetaHandler(BaseHTTPRequestHandler):
         except Exception:
             return self._send_json(400, {"ok": False, "error": "Invalid JSON"})
 
+        if path == "/api/insta-bot":
+            secret = os.environ.get("GETA_BOT_SECRET", "")
+            given = self.headers.get("x-geta-secret", "") or self.headers.get("Authorization", "").replace("Bearer ", "", 1)
+            if not secret or not hmac.compare_digest(given.strip(), secret):
+                return self._send_json(401, {"ok": False, "error": "Unauthorized"})
+            msg = str(body.get("message") or body.get("text") or "").strip()[:2000]
+            if not msg:
+                return self._send_json(400, {"ok": False, "error": "message required"})
+            tone = str(body.get("tone") or "فارسی صمیمی و محاوره‌ای، دوستانه و طبیعی؛ نه خشک، نه رباتی")[:300]
+            extra = "\n".join(str(body.get(k) or "")[:6000] for k in ("prompt", "knowledge", "contentKnowledge", "instruction") if body.get(k))
+            system = ("تو گتا هستی، دستیار هوش مصنوعی این پیج اینستاگرام. به کامنت یا دایرکت کاربر جواب بده. "
+                      f"لحن: {tone}. کوتاه، خودمونی و مفید جواب بده. بر اساس اطلاعات دقیق پیج جواب بده؛ "
+                      "اگر اطلاعات نبود حدس نزن و صادقانه بگو. فقط متن جواب را بنویس.\n" + extra)
+            try:
+                reply = _podcast_gemini_text(system, msg, ["gemini-flash-lite-latest", "gemini-3-flash-preview"], temperature=0.6, max_tokens=500)
+                return self._send_json(200, {"ok": True, "reply": reply.strip()})
+            except Exception as e:
+                print("[Geta insta-bot] err:", e, flush=True)
+                return self._send_json(502, {"ok": False, "error": "Geta AI unavailable"})
+
         if path in ("/api/tg/webhook", "/api/tg_webhook") and _TG_DB is not None:
             res = _TG_DB.handle_telegram_update(body, DATA_DIR)
             return self._send_json(200, res)
