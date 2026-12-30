@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Geta AI — Hydrogen / Argon / Carbon / Neon</title>
+<title>Geta — دستیار هوشمند تو</title><meta name="theme-color" content="#000000">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -1660,6 +1660,99 @@
   .text-link-btn:hover { text-decoration: underline; }
   .sub-modal.wide { max-width: 600px; width: min(94vw, 600px); }
 
+
+  /* ===== GETA COCOA v2 — Muse-like dark brown/black, Geta identity ===== */
+  :root{
+    --bg-primary:#000;--bg-elevated:#14100d;--bg-surface:#1d1814;--bg-surface-hover:#2a211a;
+    --bg-pill:#211a15;--border-subtle:rgba(214,178,140,.13);--border-strong:rgba(214,178,140,.24);
+    --text-primary:#f5efe9;--text-secondary:#b8a99b;--text-muted:#8d7d6e;
+    --accent-blue:#c98a54;--accent-blue-hover:#dda06a;
+    --gemini-grad:linear-gradient(135deg,#8a5632,#c98a54 55%,#e8c39a);
+    --cocoa:#7c4a2d;--cocoa-2:#96603a;--cream:#f3e2cf;
+  }
+  html,body{background:#000}
+  .ambient-bg{background:radial-gradient(ellipse 70% 45% at 50% 108%,rgba(124,74,45,.34),transparent 72%),radial-gradient(ellipse 45% 32% at 85% -5%,rgba(150,96,58,.16),transparent 70%);animation:auroraDrift 22s ease-in-out infinite alternate;will-change:transform;contain:strict}
+  .top-bar{height:72px;padding:10px 14px;position:relative}
+  .top-left .icon-btn,.top-right .icon-btn,.temp-chat-btn{background:#1d1d1f;border-radius:999px;width:52px;height:52px}
+  .model-selector{display:none}
+  .geta-identity{position:absolute;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:1px;background:none;border:none;color:var(--text-primary);cursor:pointer;font-family:inherit;z-index:2}
+  .geta-identity .gi-avatar{width:54px;height:54px;border-radius:50%;overflow:hidden;background:#241a12;border:2px solid rgba(232,195,154,.35);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.55)}
+  .geta-identity .gi-avatar svg{width:100%;height:100%}
+  .geta-identity .gi-name{font-size:16px;font-weight:600;line-height:1.15;margin-top:2px}
+  .geta-identity .gi-status{font-size:11px;color:var(--text-secondary);background:#2a2a2c;border-radius:999px;padding:2px 10px;display:inline-flex;gap:6px;align-items:center}
+  .gi-dot{width:7px;height:7px;border-radius:50%;background:#7ee2a0;box-shadow:0 0 8px #7ee2a0}
+  .top-right{gap:8px}
+  .call-btn{width:52px;height:52px}
+  .avatar-btn{background:linear-gradient(135deg,#5d3a22,#96603a)}
+  .avatar-btn::after{background:var(--gemini-grad)}
+  .hero-state{padding-top:8px}
+  .hero-avatar{width:118px;height:118px;border-radius:50%;overflow:hidden;border:3px solid rgba(232,195,154,.4);background:#241a12;box-shadow:0 18px 44px rgba(124,74,45,.35);margin-bottom:14px;animation:floatPulse 4.5s ease-in-out infinite;cursor:pointer}
+  .hero-avatar svg{width:100%;height:100%}
+  .hero-title{color:var(--text-primary);-webkit-text-fill-color:var(--text-primary)}
+  .hero-sub{color:var(--text-secondary)}
+  .chip{background:#1c1713;border-color:var(--border-subtle)}
+  .chip:hover{background:#2a211a}
+  .user-bubble{background:linear-gradient(160deg,#865434,#74452a);border:none;border-radius:26px 26px 8px 26px;padding:14px 18px;box-shadow:0 8px 22px rgba(0,0,0,.35)}
+  .assistant-wrap{gap:10px}
+  .assistant-content{background:#1b1b1d;border:1px solid rgba(255,255,255,.05);border-radius:8px 26px 26px 26px;padding:14px 17px;color:#f0ebe6}
+  .gemini-star-icon{width:34px;height:34px;border-radius:50%;overflow:hidden;background:#241a12;flex-shrink:0;border:1.5px solid rgba(232,195,154,.35)}
+  .gemini-star-icon svg{width:100%;height:100%}
+  .gemini-star-icon.spinning{animation:orbBreath 1.2s ease-in-out infinite}
+  .composer-dock{padding-bottom:8px}
+  .composer-card{background:#242426;border-color:rgba(255,255,255,.07);border-radius:999px;padding:8px 10px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
+  .composer-card:focus-within{border-color:rgba(201,138,84,.5);box-shadow:0 12px 34px rgba(124,74,45,.35)}
+  .prompt-textarea{font-size:16px}
+  .action-orb-btn{background:#3a2a1e;color:#e8c39a}
+  .action-orb-btn.send-ready{background:var(--cocoa-2);color:#fff}
+  .mode-switch-pill{background:rgba(29,24,20,.92)}
+  .switch-tab.active{background:#3a2a1e;color:var(--cream)}
+  .nav-drawer{background:#100d0a}
+  .drawer-brand{color:var(--cream)}
+  .plus-sheet,.modal-box,.sub-modal,.model-dropdown,.at-menu{background:#171310}
+  .upload-tile,.mode-card,.settings-group,.g-card,.quota-box{background:#201913}
+  .auth-card{background:rgba(24,19,15,.96)}
+  .primary-btn{background:linear-gradient(135deg,#96603a,#c98a54);color:#fff}
+  .live-overlay{background:radial-gradient(circle at 50% 42%,#2b1c11 0%,#120d09 58%,#000 100%)}
+  .live-orb{background:#241a12;border:3px solid rgba(232,195,154,.45);overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 0 60px rgba(150,96,58,.5)}
+  .live-orb svg{width:100%;height:100%}
+  .live-orb.speaking{box-shadow:0 0 84px rgba(201,138,84,.75)}
+  .live-dot{background:#7ee2a0;box-shadow:0 0 10px #7ee2a0}
+  .live-status-text{color:#e8c39a}
+  .live-fallback-bar button{background:var(--cocoa-2);color:#fff}
+  .bottom-nav{display:none}
+  @media (max-width:899px){
+    .app-shell{padding-bottom:74px}
+    .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:45;background:rgba(8,6,5,.94);border-top:1px solid rgba(214,178,140,.12);padding:6px 8px calc(6px + env(safe-area-inset-bottom));justify-content:space-around;contain:layout style}
+    .bn-btn{background:none;border:none;color:#cbb9a6;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;font-family:inherit;cursor:pointer;padding:5px 10px;border-radius:16px;min-width:58px;transition:transform .18s var(--ease-spring),color .18s,background .18s}
+    .bn-btn:active{transform:scale(.92)}
+    .bn-btn.active{color:#fff;background:#2a211a}
+    .bn-btn.live{color:#e8c39a}
+    .scroll-bottom-btn{bottom:178px}
+    .top-bar{height:96px;align-items:flex-start}
+    .geta-identity{top:4px}
+    .hero-avatar{width:104px;height:104px}
+  }
+  @media (min-width:900px){
+    .nav-drawer{background:#100d0a}
+    .top-bar{height:84px}
+  }
+  /* Avatar studio */
+  .av-preview{width:150px;height:150px;border-radius:50%;overflow:hidden;margin:0 auto;border:3px solid rgba(232,195,154,.45);background:#241a12}
+  .av-preview svg{width:100%;height:100%}
+  .av-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  .av-opt{border:1px solid var(--border-subtle);background:#241b14;color:var(--text-primary);border-radius:999px;padding:7px 13px;font-size:12.5px;cursor:pointer;font-family:inherit;transition:transform .15s,background .15s}
+  .av-opt:active{transform:scale(.94)}
+  .av-opt.sel{background:var(--cocoa);border-color:var(--cocoa-2);color:#fff}
+  .av-swatch{width:36px;height:36px;border-radius:50%;padding:0;border:2px solid rgba(255,255,255,.25)}
+  .av-swatch.sel{border-color:#e8c39a;transform:scale(1.12)}
+  .mem-item{display:flex;justify-content:space-between;gap:10px;background:#241b14;border:1px solid var(--border-subtle);border-radius:14px;padding:10px 12px;font-size:13px;line-height:1.6}
+  /* perf: compositor-friendly, keep animations */
+  .msg-row{content-visibility:auto;contain-intrinsic-size:auto 90px}
+  .chat-viewport{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .sheet-backdrop{backdrop-filter:none;background:rgba(0,0,0,.72)}
+  .auth-card,.settings-top{backdrop-filter:none}
+  @media (prefers-reduced-motion:reduce){.ambient-bg,.hero-avatar{animation:none}}
+
 </style>
 </head>
 <body>
@@ -1829,6 +1922,14 @@
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
     <span>More (Games & Personas)</span>
   </button>
+  <button class="drawer-nav-item" onclick="openGetaStudio()">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#e8c39a" stroke-width="1.9"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+    <span>آواتار و اسم گتا</span>
+  </button>
+  <button class="drawer-nav-item" onclick="openMemoryStudio()">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#e8c39a" stroke-width="1.9"><path d="M12 3a5 5 0 0 1 5 5c0 2-1 3-1 5H8c0-2-1-3-1-5a5 5 0 0 1 5-5Z"/><path d="M9 21h6"/></svg>
+    <span>حافظه گتا</span>
+  </button>
 
   <div class="drawer-section-label">Notebooks</div>
   <button class="drawer-nav-item" onclick="createNewNotebook()">
@@ -1914,7 +2015,15 @@
       </button>
     </div>
 
+    <button class="geta-identity" id="getaIdentityBtn" onclick="openGetaStudio()" title="آواتار و اسم گتا">
+      <span class="gi-avatar" id="giAvatar"></span>
+      <span class="gi-name" id="giName">Geta</span>
+      <span class="gi-status" id="giStatus"></span>
+    </button>
     <div class="top-right">
+      <button class="icon-btn call-btn" onclick="openLiveOverlay()" title="Geta Live — صحبت زنده" aria-label="Geta Live">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+      </button>
       <button class="temp-chat-btn" id="tempChatBtn" title="Temporary Chat (Not saved to history)">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.5 2.5"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8" stroke-dasharray="none"/></svg>
       </button>
@@ -1929,19 +2038,7 @@
 
   <main class="chat-viewport" id="chatViewport">
     <div class="hero-state" id="heroState">
-      <div class="sparkle-emblem">
-        <svg width="42" height="42" viewBox="0 0 28 28" fill="none">
-          <defs>
-            <linearGradient id="gemGradHero" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#EA4335"/>
-              <stop offset="33%" stop-color="#FBBC04"/>
-              <stop offset="66%" stop-color="#34A853"/>
-              <stop offset="100%" stop-color="#4285F4"/>
-            </linearGradient>
-          </defs>
-          <path d="M14 2C14 8.627 19.373 14 26 14C19.373 14 14 19.373 14 26C14 19.373 8.627 14 2 14C8.627 14 14 8.627 14 2Z" fill="url(#gemGradHero)"/>
-        </svg>
-      </div>
+      <div class="hero-avatar" id="heroAvatar" onclick="openGetaStudio()" title="آواتار گتا رو بساز"></div>
       <h1 class="hero-title" id="heroGreeting">The mic is yours,<br>Geta Studio</h1>
       <p class="hero-sub">Powered by Geta Cloud · PDF/Vision Math Solver, Live Charts, Real-Time Voice & Geta Modes.</p>
       <div class="market-ticker-pill" id="heroMarketTicker" onclick="openMarketModal()"></div>
@@ -2047,6 +2144,13 @@
       </div>
     </div>
   </footer>
+  <nav class="bottom-nav" aria-label="Geta">
+    <button class="bn-btn active" onclick="bnGo('chat',this)"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>چت</button>
+    <button class="bn-btn" onclick="bnGo('library',this)"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>کتابخانه</button>
+    <button class="bn-btn live" onclick="bnGo('live',this)"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>لایو</button>
+    <button class="bn-btn" onclick="bnGo('tools',this)"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>ابزارها</button>
+    <button class="bn-btn" onclick="bnGo('me',this)"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>من</button>
+  </nav>
 </div>
 
 <!-- Hidden File Inputs -->
@@ -2848,6 +2952,7 @@ function applyUserProfile(u) {
   }
   renderNotebooksList();
   updateHeaderUI();
+  paintGetaIdentity();
   refreshSettingsLabels();
 }
 
@@ -3429,7 +3534,7 @@ function selectModelTier(tier) {
 
 function updateHeaderUI() {
   $("activeModelLabel").textContent = STATE.tier;
-  $("liveHeaderTitle").textContent = `Geta Live · ${STATE.tier}`;
+  $("liveHeaderTitle").textContent = `${getaName()} Live · ${STATE.tier}`; paintGetaIdentity();
   $("promptInput").placeholder = STATE.workTab === "task"
     ? `Assign a task to Geta ${STATE.tier}...`
     : `Try @ for more...`;
@@ -3528,7 +3633,7 @@ function saveSessions() {
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ sessions: fullForServer })
       }).catch(() => {});
-    }, 600);
+    }, 350);
   }
 }
 
@@ -4801,8 +4906,10 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
   let capturedImageUrl = null;
   let capturedAudio = null;
 
+  LIVE_SPOKEN_LEN = 0; LIVE_SENT_QUEUE = [];
   const onToken = (fullSoFar) => {
     streamedText = fullSoFar;
+    feedLiveStream(fullSoFar);
     const now = performance.now();
     const interval = fullSoFar.length > 6000 ? 220 : (fullSoFar.length > 1800 ? 110 : 45);
     if (now - lastRender > interval) {
@@ -4860,7 +4967,9 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
     }
     saveSessions();
 
-    if (speakReply || STATE.liveActive) {
+    if (STATE.liveActive) {
+      finishLiveStream(finalOut);
+    } else if (speakReply) {
       speakText(finalOut);
       if (STATE.liveActive) {
         $("liveCaption").textContent = finalOut.slice(0, 220) + (finalOut.length > 220 ? "..." : "");
@@ -5058,11 +5167,7 @@ function createAssistantPlaceholder() {
   row.className = "msg-row assistant";
   row.innerHTML = `
     <div class="assistant-wrap">
-      <div class="gemini-star-icon spinning">
-        <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
-          <path d="M14 2C14 8.627 19.373 14 26 14C19.373 14 14 19.373 14 26C14 19.373 8.627 14 2 14C8.627 14 14 8.627 14 2Z" fill="url(#gemGradHero)"/>
-        </svg>
-      </div>
+<div class="gemini-star-icon spinning">${getaAvatarSVG(getaCfg())}</div>
       <div class="assistant-content" style="color:#9aa0a6;">Thinking...</div>
     </div>`;
   list.appendChild(row);
@@ -5159,11 +5264,7 @@ function buildAssistantHTML(rawText, isLoading, imageGenUrl = null, msgIdx = nul
 
   return `
     <div class="assistant-wrap">
-      <div class="gemini-star-icon ${isLoading ? 'spinning' : ''}">
-        <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
-          <path d="M14 2C14 8.627 19.373 14 26 14C19.373 14 14 19.373 14 26C14 19.373 8.627 14 2 14C8.627 14 14 8.627 14 2Z" fill="url(#gemGradHero)"/>
-        </svg>
-      </div>
+<div class="gemini-star-icon ${isLoading ? 'spinning' : ''}">${getaAvatarSVG(getaCfg())}</div>
       <div style="flex:1;min-width:0;">
         <div class="assistant-content" dir="${dir}">${formatted}${audioHtml}${imgHtml}${marketChartHtml}</div>
         ${quickRepliesHtml}
@@ -5327,24 +5428,9 @@ function openLiveOverlay() {
 
   // Start SpeechRecognition IMMEDIATELY inside the user click gesture (critical for Chrome!)
   if (SpeechRec && !isLocalContentBlocked()) {
-    $("liveStatusText").textContent = "Listening... Speak in Persian or English";
-    $("liveCaption").textContent = "I'm listening live. Go ahead!";
+    $("liveStatusText").textContent = "گوش می‌دم... فارسی حرف بزن";
+    $("liveCaption").textContent = "بگو جین، گوشم با توئه";
     startLiveRecognition();
-    // Also attach visualizer stream in parallel without blocking gesture
-    if (navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
-        STATE.audioStream = stream;
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) {
-          if (!STATE.audioCtx) STATE.audioCtx = new AC();
-          const src = STATE.audioCtx.createMediaStreamSource(stream);
-          STATE.analyser = STATE.audioCtx.createAnalyser();
-          STATE.analyser.fftSize = 64;
-          src.connect(STATE.analyser);
-          animateLiveOrb();
-        }
-      }).catch(() => {});
-    }
   } else {
     $("liveStatusText").textContent = "Live Audio Ready (Type below — Android blocks mic on local content:// files)";
     $("liveCaption").textContent = "Type your message below and Geta will answer aloud! (For hands-free mic, open via localhost or HTTPS)";
@@ -5353,6 +5439,7 @@ function openLiveOverlay() {
 
 function closeLiveOverlay() {
   STATE.liveActive = false;
+  bargeIn();
   $("liveOverlay").classList.remove("open");
   if (STATE.recognition) {
     try { STATE.recognition.stop(); } catch {}
@@ -5380,7 +5467,8 @@ function startLiveRecognition() {
   const rec = new SpeechRec();
   rec.lang = STATE.config.voiceLang || "fa-IR";
   rec.interimResults = true;
-  rec.continuous = false;
+  rec.continuous = true;
+  rec.maxAlternatives = 1;
 
   rec.onresult = (event) => {
     let interim = "";
@@ -5390,7 +5478,7 @@ function startLiveRecognition() {
       if (event.results[i].isFinal) finalTranscript += t;
       else interim += t;
     }
-    if (interim) $("liveCaption").textContent = interim;
+    if (interim) { $("liveCaption").textContent = interim; if (LIVE_SPEAKING && interim.trim().length > 3) bargeIn(); }
     if (finalTranscript.trim()) {
       $("liveCaption").textContent = finalTranscript.trim();
       $("liveStatusText").textContent = "Thinking...";
@@ -5399,14 +5487,17 @@ function startLiveRecognition() {
   };
 
   rec.onerror = (e) => {
-    $("liveStatusText").textContent = `Mic note (${e.error}) — you can type below & Geta will reply aloud!`;
+    if (e.error === "no-speech" || e.error === "aborted") return;
+    $("liveStatusText").textContent = e.error === "not-allowed"
+      ? "اجازه میکروفون رو بده تا زنده حرف بزنیم، یا پایین تایپ کن"
+      : "صدا قطع و وصل شد؛ دوباره گوش می‌دم... یا پایین تایپ کن";
   };
 
   rec.onend = () => {
     if (STATE.liveActive && !STATE.liveMuted && !STATE.isGenerating) {
       setTimeout(() => {
         if (STATE.liveActive && !STATE.liveMuted) startLiveRecognition();
-      }, 350);
+      }, 80);
     }
   };
 
@@ -6550,6 +6641,196 @@ function exportCurrentChat() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+
+/* ===== GETA COCOA v2: avatar studio, name, memory, live voice ===== */
+const GETA_AV_DEFAULT = { skin:"#f2c9a4", hairStyle:"wavy", hairColor:"#6b4226", outfit:"#2e3440", bg:"#3a2a1e", accessory:"headphones", eyes:"happy" };
+function getaCfg(){ return Object.assign({}, GETA_AV_DEFAULT, (STATE.user && STATE.user.geta_avatar) || {}); }
+function getaName(){ return (STATE.user && STATE.user.geta_name) || "Geta"; }
+function getaAvatarSVG(cfg){
+  cfg = Object.assign({}, GETA_AV_DEFAULT, cfg || {});
+  const hair = {
+    wavy:`<path d="M28 52 Q24 22 50 20 Q76 22 72 52 Q70 36 60 34 Q64 44 56 38 Q48 30 40 38 Q32 44 36 34 Q30 38 28 52Z" fill="${cfg.hairColor}"/>`,
+    short:`<path d="M29 46 Q30 22 50 21 Q70 22 71 46 Q62 33 50 33 Q38 33 29 46Z" fill="${cfg.hairColor}"/>`,
+    long:`<path d="M26 78 Q22 24 50 20 Q78 24 74 78 L64 78 Q68 44 60 36 Q50 30 40 36 Q32 44 36 78Z" fill="${cfg.hairColor}"/>`,
+    curly:`<g fill="${cfg.hairColor}"><circle cx="34" cy="34" r="10"/><circle cx="46" cy="27" r="11"/><circle cx="59" cy="27" r="11"/><circle cx="68" cy="36" r="9"/><circle cx="30" cy="45" r="8"/><circle cx="70" cy="47" r="8"/></g>`,
+    bald:``
+  }[cfg.hairStyle] || "";
+  const acc = {
+    headphones:`<path d="M27 50 Q27 24 50 23 Q73 24 73 50" fill="none" stroke="#e8dcc8" stroke-width="6" stroke-linecap="round"/><rect x="21" y="46" width="11" height="18" rx="5" fill="#e8dcc8"/><rect x="68" y="46" width="11" height="18" rx="5" fill="#e8dcc8"/>`,
+    glasses:`<g fill="none" stroke="#2b2118" stroke-width="2.4"><circle cx="41" cy="52" r="7"/><circle cx="59" cy="52" r="7"/><path d="M48 52h4"/></g>`,
+    cap:`<path d="M28 38 Q32 20 50 20 Q68 20 72 38 L82 42 Q50 48 18 42Z" fill="#7c4a2d"/>`,
+    none:``
+  }[cfg.accessory] || "";
+  const eyes = cfg.eyes === "wink"
+    ? `<circle cx="41" cy="52" r="2.6" fill="#2b2118"/><path d="M55 52h8" stroke="#2b2118" stroke-width="2.4" stroke-linecap="round"/>`
+    : `<circle cx="41" cy="52" r="2.8" fill="#2b2118"/><circle cx="59" cy="52" r="2.8" fill="#2b2118"/><circle cx="42" cy="51" r="1" fill="#fff"/><circle cx="60" cy="51" r="1" fill="#fff"/>`;
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeHtml(getaName())}">
+    <rect width="100" height="100" fill="${cfg.bg}"/>
+    <circle cx="50" cy="46" r="34" fill="rgba(255,255,255,.06)"/>
+    <path d="M18 100 Q22 76 50 74 Q78 76 82 100Z" fill="${cfg.outfit}"/>
+    <path d="M42 76 L50 88 L58 76 L54 74 L50 80 L46 74Z" fill="#f5efe9"/>
+    <rect x="44" y="64" width="12" height="12" rx="5" fill="${cfg.skin}"/>
+    <ellipse cx="50" cy="50" rx="21" ry="23" fill="${cfg.skin}"/>
+    <circle cx="35" cy="60" r="4.5" fill="rgba(232,140,110,.45)"/><circle cx="65" cy="60" r="4.5" fill="rgba(232,140,110,.45)"/>
+    ${hair}${eyes}
+    <path d="M44 62 Q50 67 56 62" fill="none" stroke="#8a5632" stroke-width="2.4" stroke-linecap="round"/>
+    ${acc}
+  </svg>`;
+}
+function paintGetaIdentity(){
+  const svg = getaAvatarSVG(getaCfg());
+  ["giAvatar","heroAvatar","liveOrb"].forEach(id=>{ const el=$(id); if(el) el.innerHTML = svg; });
+  document.querySelectorAll(".gemini-star-icon").forEach(el=>{ el.innerHTML = svg; });
+  const n = getaName();
+  if($("giName")) $("giName").textContent = n;
+  if($("giStatus")) $("giStatus").innerHTML = `<span class="gi-dot"></span>${escapeHtml(STATE.tier || "Auto")} · حافظه روشن`;
+  if($("liveHeaderTitle")) $("liveHeaderTitle").textContent = `${n} Live · ${STATE.tier}`;
+  document.title = `${n} — دستیار هوشمند تو`;
+}
+let AV_DRAFT = null;
+function openGetaStudio(){
+  closeAllOverlays();
+  AV_DRAFT = getaCfg();
+  const box = $("subModal"); box.classList.add("wide");
+  const sw = (key, vals)=>`<div class="av-row">${vals.map(v=>`<button class="av-opt av-swatch ${AV_DRAFT[key]===v?'sel':''}" style="background:${v}" onclick="avSet('${key}','${v}')" aria-label="${v}"></button>`).join("")}</div>`;
+  const opts = (key, pairs)=>`<div class="av-row">${pairs.map(([v,l])=>`<button class="av-opt ${AV_DRAFT[key]===v?'sel':''}" onclick="avSet('${key}','${v}')">${l}</button>`).join("")}</div>`;
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center"><h3>ساخت آواتار ${escapeHtml(getaName())}</h3><button class="icon-btn" onclick="closeSubModal()">✕</button></div>
+    <div class="av-preview" id="avPreview">${getaAvatarSVG(AV_DRAFT)}</div>
+    <div class="field-group"><label>اسم گتای تو</label><input id="getaNameInp" maxlength="24" value="${escapeHtml(getaName())}" placeholder="مثلاً گتا، لیزبون، رفیق..."></div>
+    <div class="field-group"><label>رنگ پوست</label>${sw("skin",["#ffe0bd","#f2c9a4","#d99e73","#a96b43","#6f452a"])}</div>
+    <div class="field-group"><label>مدل مو</label>${opts("hairStyle",[["wavy","موج‌دار"],["short","کوتاه"],["long","بلند"],["curly","فرفری"],["bald","بدون مو"]])}</div>
+    <div class="field-group"><label>رنگ مو</label>${sw("hairColor",["#2b2118","#6b4226","#a9713f","#d9b380","#8a8d91","#7c2d3e"])}</div>
+    <div class="field-group"><label>لباس</label>${sw("outfit",["#2e3440","#7c4a2d","#274436","#4a2d4d","#7a2430","#1d3557"])}</div>
+    <div class="field-group"><label>پس‌زمینه</label>${sw("bg",["#3a2a1e","#1d1d1f","#274436","#3d2b45","#59331f","#20303c"])}</div>
+    <div class="field-group"><label>اکسسوری</label>${opts("accessory",[["headphones","هدفون"],["glasses","عینک"],["cap","کلاه"],["none","هیچی"]])}</div>
+    <div class="field-group"><label>چشم‌ها</label>${opts("eyes",[["happy","خوشحال"],["wink","چشمک"]])}</div>
+    <div style="display:flex;gap:8px"><button class="run-canvas-btn" style="flex:1;justify-content:center;padding:11px" onclick="avRandom()">شانسی بساز</button>
+    <button class="primary-btn" style="flex:2" onclick="saveGetaStudio()">ذخیره آواتار و اسم</button></div>
+    <button class="text-link-btn" onclick="openSubModal('avatar')">عکس پروفایل خودم رو عوض کنم</button>`;
+  box.classList.add("open"); $("backdrop").classList.add("open");
+}
+function avSet(k,v){ AV_DRAFT[k]=v; const p=$("avPreview"); if(p) p.innerHTML=getaAvatarSVG(AV_DRAFT);
+  document.querySelectorAll(".av-opt").forEach(b=>{}); openGetaStudioRefresh(); }
+function openGetaStudioRefresh(){ const name=$("getaNameInp")?.value; const keep=AV_DRAFT; openGetaStudio(); AV_DRAFT=keep;
+  const p=$("avPreview"); if(p)p.innerHTML=getaAvatarSVG(AV_DRAFT); if(name!==undefined && $("getaNameInp")) $("getaNameInp").value=name; }
+function avRandom(){
+  const pick=a=>a[Math.floor(Math.random()*a.length)];
+  AV_DRAFT={skin:pick(["#ffe0bd","#f2c9a4","#d99e73","#a96b43"]),hairStyle:pick(["wavy","short","long","curly"]),
+    hairColor:pick(["#2b2118","#6b4226","#a9713f","#d9b380"]),outfit:pick(["#2e3440","#7c4a2d","#274436","#4a2d4d"]),
+    bg:pick(["#3a2a1e","#1d1d1f","#274436","#59331f"]),accessory:pick(["headphones","glasses","cap","none"]),eyes:pick(["happy","wink"])};
+  openGetaStudioRefresh();
+}
+async function saveGetaStudio(){
+  const name=($("getaNameInp")?.value||"Geta").trim().slice(0,24)||"Geta";
+  const res=await saveUserPrefPatch({geta_name:name,geta_avatar:AV_DRAFT});
+  if(res && res.ok===false){ alert(res.error||"ذخیره نشد"); return; }
+  if(STATE.user){ STATE.user.geta_name=name; STATE.user.geta_avatar=AV_DRAFT; }
+  paintGetaIdentity(); closeSubModal();
+}
+function openMemoryStudio(){
+  closeAllOverlays();
+  const u=STATE.user||{}; const notes=u.memory_notes||[];
+  const box=$("subModal"); box.classList.add("wide");
+  box.innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:center"><h3>حافظه ${escapeHtml(getaName())}</h3><button class="icon-btn" onclick="closeSubModal()">✕</button></div>
+    <p style="font-size:12.5px;color:var(--text-secondary);line-height:1.8;direction:rtl;text-align:right">چت‌ها و این حافظه توی دیتابیس تلگرام گتا ذخیره می‌شن و بعد از بستن سایت هم می‌مونن. توی چت بگو «یادت باشه که...» تا خودش ذخیره کنه.</p>
+    <div style="display:flex;flex-direction:column;gap:8px;max-height:240px;overflow:auto">
+      ${notes.length?notes.map((n,i)=>`<div class="mem-item"><span dir="auto">${escapeHtml(n)}</span><button class="drawer-mini-btn danger" onclick="deleteMemoryNote(${i})" title="حذف">✕</button></div>`).join(""):'<p style="color:var(--text-secondary);font-size:13px">هنوز چیزی ذخیره نشده.</p>'}
+    </div>
+    <div class="field-group"><label>یه چیز جدید یادش بده</label><textarea id="memNewInp" rows="2" placeholder="مثلاً: امتحان علومم تا فصل ۷ه و فارسی محاوره‌ای دوست دارم"></textarea></div>
+    <button class="primary-btn" onclick="addMemoryNote()">ذخیره توی حافظه</button>
+    <button class="text-link-btn" onclick="openSubModal('memory')">دستورهای شخصی (Custom Instructions)</button>`;
+  box.classList.add("open"); $("backdrop").classList.add("open");
+}
+async function addMemoryNote(){
+  const v=($("memNewInp")?.value||"").trim(); if(!v)return;
+  const notes=[...((STATE.user||{}).memory_notes||[]),v].slice(-80);
+  await saveUserPrefPatch({memory_notes:notes});
+  if(STATE.user)STATE.user.memory_notes=notes;
+  openMemoryStudio();
+}
+async function deleteMemoryNote(i){
+  const notes=[...((STATE.user||{}).memory_notes||[])]; notes.splice(i,1);
+  await saveUserPrefPatch({memory_notes:notes});
+  if(STATE.user)STATE.user.memory_notes=notes;
+  openMemoryStudio();
+}
+function bnGo(where,btn){
+  document.querySelectorAll(".bn-btn").forEach(b=>b.classList.remove("active"));
+  if(btn)btn.classList.add("active");
+  if(where==="chat"){ closeAllOverlays(); $("chatViewport")?.scrollTo({top:$("chatViewport").scrollHeight,behavior:"smooth"}); }
+  else if(where==="library") openLibraryView();
+  else if(where==="live") openLiveOverlay();
+  else if(where==="tools") openPlusFromDrawer();
+  else if(where==="me") openAccountSheet();
+}
+/* ---- Live voice: fast Persian, sentence streaming, barge-in ---- */
+let LIVE_SENT_QUEUE=[], LIVE_SPEAKING=false, LIVE_SPOKEN_LEN=0, LIVE_GEN=0;
+function cleanForSpeech(t){
+  return (t||"").replace(/```[\s\S]*?```/g," ").replace(/\$\$[\s\S]*?\$\$/g," فرمول ")
+    .replace(/\p{Extended_Pictographic}/gu," ").replace(/[*#`_~\\[\]()<>|]/g," ")
+    .replace(/گتا/g,"گِتا").replace(/\s+/g," ").trim();
+}
+function pickFaVoice(){
+  const vs=(window.speechSynthesis?.getVoices()||[]);
+  return vs.find(v=>/^fa/i.test(v.lang)) || vs.find(v=>/persian|farsi/i.test(v.name)) || null;
+}
+function speakSentenceFast(text){
+  return new Promise(resolve=>{
+    const clean=cleanForSpeech(text); if(!clean)return resolve();
+    const fa=pickFaVoice();
+    if(window.speechSynthesis && fa){
+      const u=new SpeechSynthesisUtterance(clean);
+      u.voice=fa; u.lang="fa-IR"; u.rate=1.04; u.pitch=1;
+      u.onend=resolve; u.onerror=resolve;
+      $("liveOrb")?.classList.add("speaking");
+      speechSynthesis.speak(u);
+      setTimeout(resolve, Math.max(4000, clean.length*130));
+    } else {
+      speakText(clean).then(resolve).catch(resolve);
+    }
+  });
+}
+async function drainLiveQueue(gen){
+  if(LIVE_SPEAKING)return; LIVE_SPEAKING=true;
+  while(LIVE_SENT_QUEUE.length && gen===LIVE_GEN && STATE.liveActive){
+    const s=LIVE_SENT_QUEUE.shift();
+    if($("liveStatusText"))$("liveStatusText").textContent="داره حرف می‌زنه... وسط حرفش هم می‌تونی حرف بزنی";
+    await speakSentenceFast(s);
+  }
+  LIVE_SPEAKING=false;
+  $("liveOrb")?.classList.remove("speaking");
+  if(gen===LIVE_GEN && STATE.liveActive && !STATE.liveMuted && !STATE.isGenerating){
+    if($("liveStatusText"))$("liveStatusText").textContent="گوش می‌دم... فارسی حرف بزن";
+    startLiveRecognition();
+  }
+}
+function feedLiveStream(fullText){
+  if(!STATE.liveActive)return;
+  const rest=fullText.slice(LIVE_SPOKEN_LEN);
+  const parts=rest.match(/[^.!؟?؛\n]+[.!؟?؛\n]+/g);
+  if(!parts)return;
+  let consumed=0;
+  for(const p of parts){ if(p.trim().length>1){ LIVE_SENT_QUEUE.push(p); consumed+=p.length; } }
+  LIVE_SPOKEN_LEN+=consumed;
+  drainLiveQueue(LIVE_GEN);
+}
+function finishLiveStream(fullText){
+  if(!STATE.liveActive)return;
+  const rest=fullText.slice(LIVE_SPOKEN_LEN).trim();
+  if(rest)LIVE_SENT_QUEUE.push(rest);
+  LIVE_SPOKEN_LEN=fullText.length;
+  drainLiveQueue(LIVE_GEN);
+}
+function bargeIn(){
+  LIVE_GEN++; LIVE_SENT_QUEUE=[]; LIVE_SPEAKING=false;
+  try{speechSynthesis?.cancel()}catch{}
+  stopSpeaking();
+}
+if(window.speechSynthesis) speechSynthesis.onvoiceschanged=()=>pickFaVoice();
+document.addEventListener("DOMContentLoaded",()=>{ setTimeout(paintGetaIdentity,60); });
 
 window.addEventListener("DOMContentLoaded", init);
 </script>

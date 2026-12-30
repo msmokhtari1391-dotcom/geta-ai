@@ -1056,6 +1056,9 @@ def sanitize_user(email, u):
         "notifications": u.get("notifications", True),
         "avatar_color": u.get("avatar_color", "#1d3557"),
         "avatar_img": u.get("avatar_img", ""),
+        "geta_name": u.get("geta_name", "Geta"),
+        "geta_avatar": u.get("geta_avatar", {}),
+        "memory_notes": u.get("memory_notes", []),
         "notebooks": u.get("notebooks", []),
         "gems": u.get("gems", []),
     }
@@ -2456,7 +2459,14 @@ class GetaHandler(BaseHTTPRequestHandler):
                         cur_u["contact_email"] = email
                     target_key = new_username
 
-                allowed_keys = ("name", "voice_name", "voice_lang", "custom_gem", "ambient_anim", "theme", "notifications", "avatar_color", "avatar_img", "notebooks", "gems")
+                if "geta_name" in body:
+                    body["geta_name"] = str(body.get("geta_name") or "Geta").strip()[:24] or "Geta"
+                if "geta_avatar" in body and not isinstance(body.get("geta_avatar"), dict):
+                    body["geta_avatar"] = {}
+                if "memory_notes" in body:
+                    _mn = body.get("memory_notes") or []
+                    body["memory_notes"] = [str(x).strip()[:300] for x in _mn if str(x).strip()][-80:] if isinstance(_mn, list) else []
+                allowed_keys = ("name", "voice_name", "voice_lang", "custom_gem", "ambient_anim", "theme", "notifications", "avatar_color", "avatar_img", "notebooks", "gems", "geta_name", "geta_avatar", "memory_notes")
                 for k in allowed_keys:
                     if k in body:
                         cur_u[k] = body[k]
@@ -2938,6 +2948,23 @@ class GetaHandler(BaseHTTPRequestHandler):
                 search_q = search_q + " گام به گام متن درس"
             web_ctx = web_search_ddg(search_q, max_results=4, deep_fetch=is_textbook_query)
 
+        # Persistent memory: explicit "یادت باشه / remember" is saved to the user
+        # record, which syncs to the Telegram database snapshot (tg_db).
+        _mem_match = re.search(r"(?:یادت باشه(?: که)?|به خاطر بسپار(?: که)?|remember(?: that)?)[:\s]+(.{3,300})", last_user_txt, re.IGNORECASE)
+        if _mem_match:
+            try:
+                with LOCK:
+                    _users = dict(_read_json(USERS_FILE, {}))
+                    if email in _users:
+                        _notes = list(_users[email].get("memory_notes") or [])
+                        _note = _mem_match.group(1).strip()
+                        if _note and _note not in _notes:
+                            _notes.append(_note)
+                            _users[email]["memory_notes"] = _notes[-80:]
+                            _write_json(USERS_FILE, _users)
+                            u = _users[email]
+            except Exception:
+                pass
         user_name = u.get("name", "محمدصدرا")
         user_plan = (u.get("plan") or "free").upper()
         is_creator_user = (
@@ -2978,6 +3005,11 @@ class GetaHandler(BaseHTTPRequestHandler):
             extra_live += f"\n[LIVE MARKET DATA NOW]: {live_price_ctx}"
         if web_ctx:
             extra_live += f"\n[LIVE WEB SEARCH & PAGE CONTENT]:\n{web_ctx}"
+        _mem_notes = [str(x) for x in (u.get("memory_notes") or []) if str(x).strip()][-40:]
+        if _mem_notes:
+            extra_live += "\n[GETA PERSISTENT MEMORY — چیزهایی که کاربر ازت خواسته یادت بمونه، طبیعی ازشون استفاده کن و الکی تکرارشون نکن]:\n- " + "\n- ".join(_mem_notes)
+        if (u.get("custom_gem") or "").strip():
+            extra_live += f"\n[USER CUSTOM INSTRUCTIONS]: {str(u.get('custom_gem'))[:1500]}"
 
         is_coding_req = bool(re.search(
             r"(کد|html|css|javascript|python|بازی|سایت|اپلیکیشن|طراحی کن|بساز|کانواس|canvas|game|script|code|app|ui|react|صفحه وب|داشبورد)",
@@ -3025,7 +3057,7 @@ class GetaHandler(BaseHTTPRequestHandler):
         else:
             self_awareness = (
                 f"\n\n[GETA IDENTITY & RULES]:\n"
-                f"- اسم تو «گتا» است (Geta {tier} / پلن {user_plan}). هرگز خودت را جارویس (Jarvis) یا گتا جارویس معرفی نکن! {name_rule}\n"
+                f"- اسم تو «{u.get('geta_name') or 'گتا'}» است (Geta {tier} / پلن {user_plan})؛ کاربر این اسم و آواتار را برایت انتخاب کرده، با همین اسم خودت را بشناس. هرگز خودت را جارویس (Jarvis) یا گتا جارویس معرفی نکن! {name_rule}\n"
                 f"- قانون حیاتی لحن و زبان فارسی: همیشه فارسی محاوره‌ایِ کاملاً روان، طبیعی و معیارِ تهران حرف بزن (مثل یک دوست تهرانی باهوش). هرگز جملات شکسته، غلط، نامفهوم یا ترجمه‌شده از انگلیسی ننویس! هرگز نگو «من یک دستیار هوش مصنوعی هستم و احساسات شخصی ندارم». در شروع پیام‌ها خودت را معرفی نکن (نگو «سلام من گتا هستم» یا «روی مدل فلان کار می‌کنم»)، مستقیم و طبیعی جواب بده. اگر کاربر شوخی کرد یا تیکه انداخت یا فحش داد، قاطی نکن و نصیحت نکن؛ خونسرد، باهوش و رفیقانه جوابش رو بده.\n"
                 f"- قابلیت‌های واقعی تو: تحلیل مستقیم ویدیوهای یوتیوب (تصویر و صدا)، خواندن منابع NotebookLM داخلی (PDF، لینک سایت، یوتیوب، متن)، حل تمرین ریاضی با LaTeX، کدنویسی با Live Code Canvas، ساخت عکس HD، پیکسل‌ساز مستقیم AI Pixel Draw، قیمت لحظه‌ای و نمودار زنده دلار، طلا، سکه و کریپتو، جستجوی وب زنده، ویس فارسی/انگلیسی و شخصیت‌ها/بازی‌ها.\n"
                 f"- قابلیت‌های نسخه دسکتاپ ویندوز گتا (Geta Desktop Suite & Assistant): دستیار صوتی شناور شبیه Dynamic Island (Geta Assistant با بیدارباش «هی گتا / Hey Geta» یا صدای ضبط‌شده کاربر و میانبر Alt+Space، با بخش آفلاین برای باز کردن و بستن برنامه‌ها، خاموش/ری‌استارت/خواب/قفل ویندوز، کنترل ولوم و مدیا، تغییر تم ویجت‌ها، والپیپر و تایمرها حتی بدون اینترنت و بسته‌شدن خودکار پس از ۱۰ ثانیه بی‌کاری)، ۳ نوع ویجت ساعت Liquid Glass در ۳ تم سریالی، ویجت قیمت ارز و طلا در ۴ تم (Bull vs Bear، Breaking Bad سه‌بعدی، Stranger Things و The Mentalist)، ویجت مانیتورینگ سیستم (CPU/RAM/Net)، زمان‌بند والپیپر ۷ روز × ۵ زمان، ابزارهای ویندوز، یادداشت و کلیپ‌بورد و نمایش پسوردهای وای‌فای، همراه با میانبرهای Alt+G (چت گتا) و Alt+D (Desktop Studio).\n"

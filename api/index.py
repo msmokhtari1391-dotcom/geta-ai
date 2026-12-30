@@ -35,6 +35,10 @@ _MUTATING_PATHS = (
     "/api/chats",
     "/api/books",
     "/api/chat",
+    "/api/preferences",
+    "/api/account/update",
+    "/api/plan/upgrade",
+    "/api/auth/forgot/complete",
 )
 
 
