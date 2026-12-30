@@ -3950,8 +3950,11 @@ class GetaHandler(BaseHTTPRequestHandler):
         raw_text = (body.get("text") or "").strip()
         text = re.sub(r"```[\s\S]*?```", " ", raw_text)
         text = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f\u200d*#_`~]", " ", text)
+        text = text.replace("ي", "ی").replace("ك", "ک").replace("ة", "ه").replace("ؤ", "و")
+        text = text.replace("\u0640", "")
         text = re.sub(r"گتا", "گِتا", text)
-        text = re.sub(r"\s+", " ", text).strip()[:1200]
+        text = re.sub(r"[ \t]+", " ", text)
+        text = re.sub(r"\s*\n\s*", "\n", text).strip()[:6000]
         if not text:
             return self._send_json(400, {"ok": False, "error": "Empty text"})
 
@@ -3961,119 +3964,169 @@ class GetaHandler(BaseHTTPRequestHandler):
         if req_voice not in allowed_voices:
             req_voice = "Aoede"
 
-        # Quality first: SAME Gemini neural voice as the speaker button under
-        # normal messages. Microsoft Edge fa-IR was removed from this path --
-        # it sounded robotic in Live. Speed comes from sentence-level
-        # prefetching on the client, not from a worse voice.
-        _tts_cache_key = (req_voice, text[:750])
+        # Full-message, exact-word TTS: split ONLY at sentence/clause
+        # boundaries into <=420-char pieces, synthesize EVERY piece with the
+        # same Gemini voice as the message speaker, and concatenate the PCM.
+        # (Previously the text was silently truncated at 750 chars.)
+        def _split_pieces(t, max_len=420):
+            pieces, rest = [], t.strip()
+            while len(rest) > max_len:
+                win = rest[:max_len + 1]
+                cut = -1
+                for sep in ("\n", ". ", "! ", "؟ ", "? ", "؛ ", "، ", ": ", " "):
+                    pos = win.rfind(sep)
+                    if pos >= int(max_len * 0.45):
+                        cut = pos + len(sep)
+                        break
+                if cut < 1:
+                    cut = max_len
+                pieces.append(rest[:cut].strip())
+                rest = rest[cut:].strip()
+            if rest:
+                pieces.append(rest)
+            return [x for x in pieces if x]
+
+        pieces = _split_pieces(text)
+        _tts_cache_key = (req_voice, hashlib.sha256(text.encode("utf-8")).hexdigest())
         _cached = _TTS_CACHE.get(_tts_cache_key)
         if _cached:
             return self._send_json(200, {"ok": True, "mime": _cached[0],
                 "data": _cached[1], "engine": "gemini-tts-cache"})
 
-        # 1) Gemini Neural TTS (supports natural Tehran Persian & English!)
-        tts_prompt = (
-            f"با لهجه فارسی کاملاً طبیعی، گرم، باکلاس و محاوره‌ای تهرانی (ایران)، دقیقاً فقط همین متن را بدون هیچ کلمه اضافه‌ای بخوان:\n{text[:750]}"
-            if tl == "fa"
-            else f"Speak this naturally and clearly in fluent American English without extra commentary: {text[:750]}"
-        )
         active_gem_keys = GEMINI_KEYS if GEMINI_KEYS else ([GEMINI_KEY] if GEMINI_KEY else [])
-        for g_idx, g_key in enumerate(active_gem_keys):
-            if _is_provider_cooled(f"gemtts_quota:{g_idx}"):
-                continue
-            try:
-                tts_payload = {
-                    "contents": [{"role": "user", "parts": [{"text": tts_prompt}]}],
-                    "generationConfig": {
-                        "responseModalities": ["AUDIO"],
-                        "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": req_voice}}},
-                    },
-                }
-                url = _gemini_endpoint_urls("gemini-2.5-flash-preview-tts", "generateContent", sse=False, api_key=g_key)[0]
-                hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
-                if _HTTP is not None:
-                    resp = _HTTP.post(url, headers=hdrs, json=tts_payload, timeout=(3, 10))
-                    if resp.status_code != 200:
-                        raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:140]}")
-                    td = resp.json()
-                else:
-                    req = urllib.request.Request(url, data=json.dumps(tts_payload).encode("utf-8"), headers=hdrs, method="POST")
-                    with urllib.request.urlopen(req, timeout=16) as gr:
-                        td = json.loads(gr.read().decode("utf-8"))
 
-                parts = (td.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
-                for pt in parts:
-                    in_d = pt.get("inlineData") or {}
-                    b64_pcm = in_d.get("data")
-                    if b64_pcm:
-                        raw_audio = base64.b64decode(b64_pcm)
-                        mime_raw = (in_d.get("mimeType") or "").lower()
-                        if "l16" in mime_raw or "pcm" in mime_raw or not mime_raw:
-                            m_rate = re.search(r"rate=(\d+)", mime_raw)
-                            sr = int(m_rate.group(1)) if m_rate else 24000
-                            wbuf = io.BytesIO()
-                            with wave.open(wbuf, "wb") as wf:
-                                wf.setnchannels(1)
-                                wf.setsampwidth(2)
-                                wf.setframerate(sr)
-                                wf.writeframes(raw_audio)
-                            wav_b64 = base64.b64encode(wbuf.getvalue()).decode("ascii")
-                            _TTS_CACHE[_tts_cache_key] = ("audio/wav", wav_b64)
-                            return self._send_json(200, {"ok": True, "mime": "audio/wav", "data": wav_b64, "engine": "gemini-tts"})
-                        return self._send_json(200, {"ok": True, "mime": mime_raw, "data": b64_pcm, "engine": "gemini-tts"})
-            except Exception as e:
-                print(f"[Geta TTS] Gemini key#{g_idx+1} err:", e, flush=True)
-                if "429" in str(e) or "quota" in str(e).lower():
-                    _PROVIDER_COOLDOWN[f"gemtts_quota:{g_idx}"] = time.time() + 45.0
+        def _synth_piece(piece):
+            if tl == "fa":
+                prompt = (
+                    "این یک متن فارسی برای خواندن با صدای بلند است. آن را با لهجه فارسی "
+                    "کاملاً طبیعی، گرم و محاوره‌ای تهرانی، کلمه‌به‌کلمه و دقیقاً عین متن "
+                    "بخوان؛ هیچ کلمه‌ای را حذف، اضافه، جابه‌جا یا خلاصه نکن، ترتیب جمله‌ها "
+                    "را عوض نکن، عددها و کلمه‌های انگلیسی را درست و واضح تلفظ کن و فقط "
+                    "خود متن را بخوان، بدون هیچ توضیح اضافه‌ای:\n"
+                    "<<<\n" + piece + "\n>>>"
+                )
+            else:
+                prompt = (
+                    "Read the following transcript aloud verbatim, word for word, in "
+                    "natural clear American English. Do not add, omit, reorder or "
+                    "paraphrase any word, and say nothing else:\n<<<\n" + piece + "\n>>>"
+                )
+            for g_idx, g_key in enumerate(active_gem_keys):
+                if _is_provider_cooled(f"gemtts_quota:{g_idx}"):
+                    continue
+                try:
+                    payload = {
+                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                        "generationConfig": {
+                            "responseModalities": ["AUDIO"],
+                            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": req_voice}}},
+                        },
+                    }
+                    url = _gemini_endpoint_urls("gemini-2.5-flash-preview-tts", "generateContent", sse=False, api_key=g_key)[0]
+                    hdrs = {"Content-Type": "application/json", "x-goog-api-key": g_key}
+                    if _HTTP is not None:
+                        resp = _HTTP.post(url, headers=hdrs, json=payload, timeout=(3, 25))
+                        if resp.status_code != 200:
+                            raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:140]}")
+                        td = resp.json()
+                    else:
+                        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=hdrs, method="POST")
+                        with urllib.request.urlopen(req, timeout=30) as gr:
+                            td = json.loads(gr.read().decode("utf-8"))
+                    parts = (td.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+                    for pt in parts:
+                        in_d = pt.get("inlineData") or {}
+                        b64_pcm = in_d.get("data")
+                        if b64_pcm:
+                            mime_raw = (in_d.get("mimeType") or "").lower()
+                            if "l16" in mime_raw or "pcm" in mime_raw or not mime_raw:
+                                m_rate = re.search(r"rate=(\d+)", mime_raw)
+                                sr = int(m_rate.group(1)) if m_rate else 24000
+                                return (base64.b64decode(b64_pcm), sr)
+                            return (base64.b64decode(b64_pcm), 0)  # non-PCM, single piece only
+                except Exception as e:
+                    print(f"[Geta TTS] Gemini key#{g_idx+1} err:", e, flush=True)
+                    if "429" in str(e) or "quota" in str(e).lower():
+                        _PROVIDER_COOLDOWN[f"gemtts_quota:{g_idx}"] = time.time() + 45.0
+            return None
 
-        # 2) Fallback: Google Translate TTS
-        if True:
-            chunks = []
-            rem = text
-            while rem:
-                if len(rem) <= 170:
-                    chunks.append(rem)
+        if active_gem_keys:
+            if len(pieces) == 1:
+                results = [_synth_piece(pieces[0])]
+            else:
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    results = list(pool.map(_synth_piece, pieces))
+            if all(results):
+                if len(results) == 1 and results[0][1] == 0:
+                    return self._send_json(200, {"ok": True, "mime": "audio/mpeg",
+                        "data": base64.b64encode(results[0][0]).decode("ascii"), "engine": "gemini-tts"})
+                sr = next((r[1] for r in results if r[1]), 24000)
+                silence = b"\x00\x00" * int(sr * 0.12)
+                pcm = silence.join(r[0] for r in results if r[1])
+                if pcm:
+                    wbuf = io.BytesIO()
+                    with wave.open(wbuf, "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(sr)
+                        wf.writeframes(pcm)
+                    wav_b64 = base64.b64encode(wbuf.getvalue()).decode("ascii")
+                    if len(_TTS_CACHE) > 200:
+                        _TTS_CACHE.clear()
+                    _TTS_CACHE[_tts_cache_key] = ("audio/wav", wav_b64)
+                    return self._send_json(200, {"ok": True, "mime": "audio/wav", "data": wav_b64, "engine": "gemini-tts"})
+
+        # Fallback: Google Translate TTS, every chunk (no 12-chunk truncation),
+        # retrying missing chunks instead of silently dropping words.
+        chunks = []
+        rem = text
+        while rem:
+            if len(rem) <= 170:
+                chunks.append(rem)
+                break
+            cut = -1
+            for sep in (". ", "? ", "! ", "؟ ", "، ", "\n", " "):
+                pos = rem.rfind(sep, 0, 170)
+                if pos >= 40:
+                    cut = pos + len(sep)
                     break
-                cut = -1
-                for sep in (". ", "? ", "! ", ", ", "\n", " "):
-                    pos = rem.rfind(sep, 0, 170)
-                    if pos >= 40:
-                        cut = pos + len(sep)
-                        break
-                if cut < 40:
-                    cut = 170
-                chunks.append(rem[:cut].strip())
-                rem = rem[cut:].strip()
+            if cut < 40:
+                cut = 170
+            chunks.append(rem[:cut].strip())
+            rem = rem[cut:].strip()
 
-            def _fetch_tts_chunk(piece):
-                if not piece:
-                    return None
-                q_enc = urllib.request.quote(piece)
-                for tts_url in (
-                    f"https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl={tl}&q={q_enc}",
-                    f"https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={tl}&q={q_enc}",
-                ):
-                    try:
-                        greq = urllib.request.Request(
-                            tts_url,
-                            headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14)", "Referer": "https://translate.google.com/"},
-                        )
-                        with urllib.request.urlopen(greq, timeout=6) as gresp:
-                            b = gresp.read()
-                            if b and len(b) > 200:
-                                return b
-                    except Exception:
-                        pass
+        def _fetch_tts_chunk(piece):
+            if not piece:
                 return None
+            q_enc = urllib.request.quote(piece)
+            for tts_url in (
+                f"https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl={tl}&q={q_enc}",
+                f"https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={tl}&q={q_enc}",
+            ):
+                try:
+                    greq = urllib.request.Request(
+                        tts_url,
+                        headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14)", "Referer": "https://translate.google.com/"},
+                    )
+                    with urllib.request.urlopen(greq, timeout=6) as gresp:
+                        b = gresp.read()
+                        if b and len(b) > 200:
+                            return b
+                except Exception:
+                    pass
+            return None
 
-            mp3_parts = [p for p in _BG_POOL.map(_fetch_tts_chunk, chunks[:12]) if p]
-            if mp3_parts:
-                return self._send_json(200, {
-                    "ok": True,
-                    "mime": "audio/mpeg",
-                    "data": base64.b64encode(b"".join(mp3_parts)).decode("ascii"),
-                    "engine": "google-tts",
-                })
+        mp3_parts = list(_BG_POOL.map(_fetch_tts_chunk, chunks))
+        for i, part in enumerate(mp3_parts):
+            if not part:
+                mp3_parts[i] = _fetch_tts_chunk(chunks[i])
+        if mp3_parts and all(mp3_parts):
+            return self._send_json(200, {
+                "ok": True,
+                "mime": "audio/mpeg",
+                "data": base64.b64encode(b"".join(mp3_parts)).decode("ascii"),
+                "engine": "google-tts",
+            })
         return self._send_json(503, {"ok": False, "error": "TTS unavailable right now"})
 
     # ---------- SERVER-SIDE HD PHOTOREALISTIC IMAGE GENERATION & REFERENCE EDITING ----------

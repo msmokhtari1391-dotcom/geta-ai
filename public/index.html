@@ -4956,7 +4956,7 @@ async function runAssistantGeneration(messagesArr, latestAttachments, speakReply
   let capturedImageUrl = null;
   let capturedAudio = null;
 
-  LIVE_SPOKEN_LEN = 0; LIVE_SENT_QUEUE = []; LIVE_EXPECT_SPEAK = !!(speakReply || STATE.liveActive);
+  bargeIn(); LIVE_SPOKEN_LEN = 0; LIVE_SENT_QUEUE = []; LIVE_QUEUED_TEXT = ""; LIVE_EXPECT_SPEAK = !!(speakReply || STATE.liveActive);
   const onToken = (fullSoFar) => {
     streamedText = fullSoFar;
     feedLiveStream(fullSoFar);
@@ -5516,9 +5516,12 @@ function toggleLiveMute() {
   }
 }
 
+function stopLiveRecognition() {
+  if (STATE.recognition) { try { STATE.recognition.onend = null; STATE.recognition.stop(); } catch {} STATE.recognition = null; }
+}
 function startLiveRecognition() {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRec) return;
+  if (!SpeechRec || LIVE_SPEAKING || LIVE_SENT_QUEUE.length || STATE.isGenerating) return;
   if (STATE.recognition) try { STATE.recognition.stop(); } catch {}
 
   const rec = new SpeechRec();
@@ -5535,8 +5538,8 @@ function startLiveRecognition() {
       if (event.results[i].isFinal) finalTranscript += t;
       else interim += t;
     }
-    if (STATE.isGenerating) return; // never let mic echo cancel a reply
-    if (interim) { $("liveCaption").textContent = interim; if (LIVE_SPEAKING && interim.trim().length > 3) bargeIn(); }
+    if (STATE.isGenerating || LIVE_SPEAKING || LIVE_SENT_QUEUE.length) return; // mic echo of Geta's own voice must never cancel/truncate the reply
+    if (interim) { $("liveCaption").textContent = interim; }
     if (finalTranscript.trim() && !LIVE_SPEAKING) {
       $("liveCaption").textContent = finalTranscript.trim();
       $("liveStatusText").textContent = "Thinking...";
@@ -5552,9 +5555,9 @@ function startLiveRecognition() {
   };
 
   rec.onend = () => {
-    if (STATE.liveActive && !STATE.liveMuted && !STATE.isGenerating) {
+    if (STATE.liveActive && !STATE.liveMuted && !STATE.isGenerating && !LIVE_SPEAKING && !LIVE_SENT_QUEUE.length) {
       setTimeout(() => {
-        if (STATE.liveActive && !STATE.liveMuted) startLiveRecognition();
+        if (STATE.liveActive && !STATE.liveMuted && !LIVE_SPEAKING && !LIVE_SENT_QUEUE.length) startLiveRecognition();
       }, 80);
     }
   };
@@ -5794,64 +5797,26 @@ async function speakText(rawText, btnEl = null) {
     if (up && up.catch) up.catch(() => {});
   } catch {}
 
-  const clean = (rawText || "")
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/\$\$[\s\S]*?\$\$/g, " فرمول ")
-    .replace(/\$[^$]+\$/g, " ")
-    .replace(/\p{Extended_Pictographic}/gu, " ")
-    .replace(/[\u2600-\u27BF\uFE0F\u200D]/gu, " ")
-    .replace(/گتا/g, "گِتا")
-    .replace(/[*#`_~\\\[\]()<>|•—–-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 1600);
-
+  const clean = cleanForSpeech(rawText || "");
   if (!clean) return;
-
   if (btnEl) {
     ACTIVE_SPEAK_BTN = btnEl;
     btnEl.classList.add("tts-loading");
   }
   if (STATE.liveActive) $("liveStatusText").textContent = "Speaking...";
-
-  const cacheKey = "full::" + clean;
-  let blob = TTS_AUDIO_CACHE[cacheKey];
-  if (!blob) {
-    blob = await fetchGeminiNativeTTS(clean);
-    if (blob) TTS_AUDIO_CACHE[cacheKey] = blob;
+  // Read the WHOLE message: split only at sentence/clause boundaries into
+  // TTS-sized pieces and play every piece in order (no length truncation).
+  const pieces = splitSpeechChunks(clean, 420);
+  let nextBlobP = fetchGeminiNativeTTS(pieces[0]);
+  for (let i = 0; i < pieces.length; i++) {
+    const blob = await nextBlobP;
+    if (mySession !== TTS_PLAY_SESSION) return;
+    nextBlobP = (i + 1 < pieces.length) ? fetchGeminiNativeTTS(pieces[i + 1]) : null;
+    if (btnEl) { btnEl.classList.remove("tts-loading"); btnEl.classList.add("speaking-now"); }
+    if (!blob) continue;
+    await playTTSBlob(blob);
+    if (mySession !== TTS_PLAY_SESSION) return;
   }
-  if (mySession !== TTS_PLAY_SESSION) return;
-
-  if (btnEl) {
-    btnEl.classList.remove("tts-loading");
-    btnEl.classList.add("speaking-now");
-  }
-
-  if (blob) {
-    await new Promise((resolve) => {
-      if (ACTIVE_AUDIO_URL) {
-        try { URL.revokeObjectURL(ACTIVE_AUDIO_URL); } catch {}
-      }
-      const blobUrl = URL.createObjectURL(blob);
-      ACTIVE_AUDIO_URL = blobUrl;
-      CURRENT_AUDIO = REUSABLE_TTS_AUDIO;
-      REUSABLE_TTS_AUDIO.onplay = null;
-      REUSABLE_TTS_AUDIO.onended = null;
-      REUSABLE_TTS_AUDIO.onerror = null;
-      REUSABLE_TTS_AUDIO.pause();
-      REUSABLE_TTS_AUDIO.src = blobUrl;
-      REUSABLE_TTS_AUDIO.load();
-      REUSABLE_TTS_AUDIO.onplay = () => {
-        $("liveOrb")?.classList.add("speaking");
-        if (STATE.liveActive) $("liveStatusText").textContent = "Geta is speaking...";
-      };
-      REUSABLE_TTS_AUDIO.onended = resolve;
-      REUSABLE_TTS_AUDIO.onerror = resolve;
-      const p = REUSABLE_TTS_AUDIO.play();
-      if (p && p.catch) p.catch(resolve);
-    });
-  }
-
   if (mySession === TTS_PLAY_SESSION) {
     stopSpeaking();
     if (STATE.liveActive && !STATE.liveMuted) {
@@ -6808,12 +6773,40 @@ function bnGo(where,btn){
   else if(where==="tools") openPlusFromDrawer();
   else if(where==="me") openAccountSheet();
 }
-/* ---- Live voice: fast Persian, sentence streaming, barge-in ---- */
+/* ---- Live voice: exact full-message Persian TTS ---- */
 let LIVE_SENT_QUEUE=[], LIVE_SPEAKING=false, LIVE_SPOKEN_LEN=0, LIVE_GEN=0, LIVE_EXPECT_SPEAK=false;
+let LIVE_QUEUED_TEXT="", LIVE_AUDIO_FIN=null, LIVE_DRAIN_OWNER=0;
 function cleanForSpeech(t){
-  return (t||"").replace(/```[\s\S]*?```/g," ").replace(/\$\$[\s\S]*?\$\$/g," فرمول ")
-    .replace(/\p{Extended_Pictographic}/gu," ").replace(/[*#`_~\\[\]()<>|]/g," ")
-    .replace(/گتا/g,"گِتا").replace(/\s+/g," ").trim();
+  return (t||"")
+    .replace(/```[\s\S]*?```/g," ")
+    .replace(/\$\$[\s\S]*?\$\$/g," فرمول ")
+    .replace(/\$([^$]+)\$/g," $1 ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g," $1 ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g," $1 ")
+    .replace(/\p{Extended_Pictographic}/gu," ")
+    .replace(/[\u2600-\u27BF\uFE0F\u200D]/gu," ")
+    .replace(/ي/g,"ی").replace(/ك/g,"ک").replace(/ة/g,"ه").replace(/ؤ/g,"و")
+    .replace(/\u0640/g,"")
+    .replace(/[*#`_~\\<>|]/g," ")
+    .replace(/گتا/g,"گِتا")
+    .replace(/[ \t]+/g," ")
+    .replace(/\s*\n\s*/g,"\n")
+    .trim();
+}
+function splitSpeechChunks(text, maxLen){
+  const out=[]; let rest=(text||"").trim();
+  while(rest.length>maxLen){
+    const win=rest.slice(0,maxLen+1);
+    let cut=-1;
+    for(const sep of ["\n",". ","! ","؟ ","? ","؛ ","، ",": "," " ]){
+      const pos=win.lastIndexOf(sep);
+      if(pos>=Math.floor(maxLen*0.45)){ cut=pos+sep.length; break; }
+    }
+    if(cut<1) cut=maxLen;
+    out.push(rest.slice(0,cut).trim()); rest=rest.slice(cut).trim();
+  }
+  if(rest) out.push(rest);
+  return out.filter(Boolean);
 }
 function pickFaVoice(){
   const vs=(window.speechSynthesis?.getVoices()||[]);
@@ -6822,69 +6815,122 @@ function pickFaVoice(){
 const LIVE_TTS_PREFETCH={};
 function prefetchLiveTTS(text){
   const clean=cleanForSpeech(text); if(!clean) return Promise.resolve(null);
-  if(!LIVE_TTS_PREFETCH[clean]) LIVE_TTS_PREFETCH[clean]=fetchGeminiNativeTTS(clean).catch(()=>null);
+  if(!LIVE_TTS_PREFETCH[clean]){
+    LIVE_TTS_PREFETCH[clean]=(async()=>{
+      let blob=await fetchGeminiNativeTTS(clean).catch(()=>null);
+      if(!blob){ await new Promise(r=>setTimeout(r,350)); blob=await fetchGeminiNativeTTS(clean).catch(()=>null); }
+      if(!blob) delete LIVE_TTS_PREFETCH[clean]; // never cache a failure
+      return blob;
+    })();
+  }
   return LIVE_TTS_PREFETCH[clean];
+}
+function playTTSBlob(blob){
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(blob); CURRENT_AUDIO=REUSABLE_TTS_AUDIO;
+    let done=false, timer=null, lastT=-1, stall=0;
+    const fin=()=>{ if(done)return; done=true; if(timer)clearInterval(timer);
+      if(LIVE_AUDIO_FIN===fin)LIVE_AUDIO_FIN=null; URL.revokeObjectURL(url); resolve(); };
+    LIVE_AUDIO_FIN=fin;
+    REUSABLE_TTS_AUDIO.onended=fin; REUSABLE_TTS_AUDIO.onerror=fin;
+    REUSABLE_TTS_AUDIO.src=url; REUSABLE_TTS_AUDIO.playbackRate=1.0;
+    $("liveOrb")?.classList.add("speaking");
+    const pr=REUSABLE_TTS_AUDIO.play(); if(pr&&pr.catch)pr.catch(fin);
+    // Safety net ONLY for a truly stalled player: never cut audio that is
+    // still progressing (the old fixed timeout truncated slow sentences).
+    timer=setInterval(()=>{
+      const a=REUSABLE_TTS_AUDIO;
+      if(a.ended){ fin(); return; }
+      if(a.currentTime!==lastT){ lastT=a.currentTime; stall=0; return; }
+      if(!a.paused && ++stall>=40) fin(); // 20s with zero progress
+      if(a.paused && a.currentTime>0 && ++stall>=40) fin();
+    },500);
+  });
 }
 function speakSentenceFast(text){
   return new Promise(resolve=>{
     const clean=cleanForSpeech(text); if(!clean)return resolve();
     const isFa=/[\u0600-\u06FF]/.test(clean);
-    // Persian: ALWAYS server fa-IR voice (device voices read Persian wrong/silent on many phones).
-    // Prefetched while previous sentence plays, so gaps are near-zero.
-    prefetchLiveTTS(clean).then(blob=>{
-      if(blob){
-        const url=URL.createObjectURL(blob); CURRENT_AUDIO=REUSABLE_TTS_AUDIO;
-        let done=false; const fin=()=>{if(done)return;done=true;URL.revokeObjectURL(url);resolve();};
-        REUSABLE_TTS_AUDIO.onended=fin; REUSABLE_TTS_AUDIO.onerror=fin;
-        REUSABLE_TTS_AUDIO.src=url; REUSABLE_TTS_AUDIO.playbackRate=1.0;
-        $("liveOrb")?.classList.add("speaking");
-        const pr=REUSABLE_TTS_AUDIO.play(); if(pr&&pr.catch)pr.catch(fin);
-        setTimeout(fin, Math.max(5000, clean.length*170));
-        return;
-      }
-      // server failed: device voice last resort
-      try{const u=new SpeechSynthesisUtterance(clean);u.lang=isFa?"fa-IR":"en-US";u.rate=1.1;
+    prefetchLiveTTS(clean).then(async blob=>{
+      if(blob){ await playTTSBlob(blob); resolve(); return; }
+      try{const u=new SpeechSynthesisUtterance(clean);u.lang=isFa?"fa-IR":"en-US";u.rate=1.0;
         const fa=pickFaVoice(); if(isFa&&fa)u.voice=fa;
-        u.onend=resolve;u.onerror=resolve;speechSynthesis.speak(u);
-        setTimeout(resolve,Math.max(4000,clean.length*140));}catch{resolve();}
+        let done=false; const fin=()=>{if(done)return;done=true;resolve();};
+        u.onend=fin;u.onerror=fin;speechSynthesis.speak(u);
+        setTimeout(fin,Math.max(15000,clean.length*450));}catch{resolve();}
     }).catch(()=>resolve());
   });
 }
 async function drainLiveQueue(gen){
   if(LIVE_SPEAKING)return; LIVE_SPEAKING=true;
+  const owner=++LIVE_DRAIN_OWNER;
+  stopLiveRecognition(); // mic off while Geta speaks: no echo, no truncation
   while(LIVE_SENT_QUEUE.length && gen===LIVE_GEN && STATE.liveActive){
     const s=LIVE_SENT_QUEUE.shift();
-    if(LIVE_SENT_QUEUE[0]) prefetchLiveTTS(LIVE_SENT_QUEUE[0]); // prefetch next while speaking
-    if($("liveStatusText"))$("liveStatusText").textContent=uiLang()==="fa" ? "داره حرف می‌زنه..." : "Speaking... you can interrupt";
+    if(LIVE_SENT_QUEUE[0]) prefetchLiveTTS(LIVE_SENT_QUEUE[0]);
+    if($("liveStatusText"))$("liveStatusText").textContent=uiLang()==="fa" ? "داره حرف می‌زنه..." : "Speaking...";
     await speakSentenceFast(s);
   }
-  LIVE_SPEAKING=false;
-  $("liveOrb")?.classList.remove("speaking");
-  if(gen===LIVE_GEN && STATE.liveActive && !STATE.liveMuted && !STATE.isGenerating){
-    if($("liveStatusText"))$("liveStatusText").textContent=uiLang()==="fa" ? "گوش می‌دم... حرف بزن" : "Listening... speak now";
-    startLiveRecognition();
+  if(owner===LIVE_DRAIN_OWNER){
+    LIVE_SPEAKING=false;
+    $("liveOrb")?.classList.remove("speaking");
+    if(gen===LIVE_GEN && STATE.liveActive && !STATE.liveMuted && !STATE.isGenerating && !LIVE_SENT_QUEUE.length){
+      if($("liveStatusText"))$("liveStatusText").textContent=uiLang()==="fa" ? "گوش می‌دم... حرف بزن" : "Listening... speak now";
+      startLiveRecognition();
+    }
+  }
+}
+function queueLiveSpeech(raw){
+  for(const piece of splitSpeechChunks(cleanForSpeech(raw),420)){
+    LIVE_SENT_QUEUE.push(piece); prefetchLiveTTS(piece);
   }
 }
 function feedLiveStream(fullText){
   if(!STATE.liveActive && !LIVE_EXPECT_SPEAK)return;
   const rest=fullText.slice(LIVE_SPOKEN_LEN);
-  const parts=rest.match(/[^.!؟?؛\n]+[.!؟?؛\n]+/g) || (rest.trim().length>90?[rest.slice(0,rest.lastIndexOf(" ",90)>40?rest.lastIndexOf(" ",90):90)]:null);
-  if(!parts)return;
+  // Only COMPLETE sentences (terminator followed by space/newline) are queued.
+  // No forced mid-phrase cuts: fragments were mispronounced and words were lost.
   let consumed=0;
-  for(const p of parts){ if(p.trim().length>1){ LIVE_SENT_QUEUE.push(p); prefetchLiveTTS(p); consumed+=p.length; } }
+  for(let i=0;i<rest.length;i++){
+    const ch=rest[i];
+    const isTerm=". !؟?؛".includes(ch) && ch!==" ";
+    const next=rest[i+1]||"";
+    const decimal=ch==="." && /\d/.test(rest[i-1]||"") && /\d/.test(next);
+    if((ch==="\n" || (isTerm && /\s/.test(next) && !decimal))){
+      const p=rest.slice(consumed,i+1);
+      consumed=i+1;
+      if(p.trim().length>1){ LIVE_QUEUED_TEXT+=p; queueLiveSpeech(p); }
+    }
+  }
+  if(!consumed && rest.trim().length>240){
+    // Very long sentence with no terminator yet: split at a clause boundary.
+    const win=rest.slice(0,241); let cut=-1;
+    for(const sep of ["؛ ","، ",": "]){
+      const pos=win.lastIndexOf(sep);
+      if(pos>=110){ cut=pos+sep.length; break; }
+    }
+    if(cut>0){ const p=rest.slice(0,cut); consumed=cut; LIVE_QUEUED_TEXT+=p; queueLiveSpeech(p); }
+  }
   LIVE_SPOKEN_LEN+=consumed;
-  drainLiveQueue(LIVE_GEN);
+  if(consumed) drainLiveQueue(LIVE_GEN);
 }
 function finishLiveStream(fullText, force){
   if(!STATE.liveActive && !force && !LIVE_EXPECT_SPEAK)return;
-  const rest=fullText.slice(LIVE_SPOKEN_LEN).trim();
-  if(rest){LIVE_SENT_QUEUE.push(rest); prefetchLiveTTS(rest);}
-  LIVE_SPOKEN_LEN=fullText.length;
+  // Reconcile against the final text so nothing at the tail is dropped even
+  // if streaming offsets shifted (trimming/post-processing).
+  let rest="";
+  const queued=LIVE_QUEUED_TEXT;
+  if(queued && fullText.startsWith(queued)) rest=fullText.slice(queued.length);
+  else if(queued && fullText.trimStart().startsWith(queued.trimStart())) rest=fullText.trimStart().slice(queued.trimStart().length);
+  else rest=fullText.slice(Math.min(LIVE_SPOKEN_LEN,fullText.length));
+  if(rest.trim()) queueLiveSpeech(rest);
+  LIVE_SPOKEN_LEN=fullText.length; LIVE_QUEUED_TEXT=fullText;
   drainLiveQueue(LIVE_GEN);
 }
 function bargeIn(){
-  LIVE_GEN++; LIVE_SENT_QUEUE=[]; LIVE_SPEAKING=false;
+  LIVE_GEN++; LIVE_SENT_QUEUE=[]; LIVE_SPEAKING=false; LIVE_DRAIN_OWNER++;
   try{speechSynthesis?.cancel()}catch{}
+  if(LIVE_AUDIO_FIN){ const f=LIVE_AUDIO_FIN; LIVE_AUDIO_FIN=null; f(); }
   stopSpeaking();
 }
 if(window.speechSynthesis) speechSynthesis.onvoiceschanged=()=>pickFaVoice();
