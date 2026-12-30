@@ -6836,7 +6836,7 @@ function speakSentenceFast(text){
         const url=URL.createObjectURL(blob); CURRENT_AUDIO=REUSABLE_TTS_AUDIO;
         let done=false; const fin=()=>{if(done)return;done=true;URL.revokeObjectURL(url);resolve();};
         REUSABLE_TTS_AUDIO.onended=fin; REUSABLE_TTS_AUDIO.onerror=fin;
-        REUSABLE_TTS_AUDIO.src=url; REUSABLE_TTS_AUDIO.playbackRate=1.1;
+        REUSABLE_TTS_AUDIO.src=url; REUSABLE_TTS_AUDIO.playbackRate=1.0;
         $("liveOrb")?.classList.add("speaking");
         const pr=REUSABLE_TTS_AUDIO.play(); if(pr&&pr.catch)pr.catch(fin);
         setTimeout(fin, Math.max(5000, clean.length*170));
@@ -6868,7 +6868,7 @@ async function drainLiveQueue(gen){
 function feedLiveStream(fullText){
   if(!STATE.liveActive && !LIVE_EXPECT_SPEAK)return;
   const rest=fullText.slice(LIVE_SPOKEN_LEN);
-  const parts=rest.match(/[^.!؟?؛\n]+[.!؟?؛\n]+/g) || (rest.trim().length>34?[rest.slice(0,rest.lastIndexOf(" ",34)>14?rest.lastIndexOf(" ",34):34)]:null);
+  const parts=rest.match(/[^.!؟?؛\n]+[.!؟?؛\n]+/g) || (rest.trim().length>90?[rest.slice(0,rest.lastIndexOf(" ",90)>40?rest.lastIndexOf(" ",90):90)]:null);
   if(!parts)return;
   let consumed=0;
   for(const p of parts){ if(p.trim().length>1){ LIVE_SENT_QUEUE.push(p); prefetchLiveTTS(p); consumed+=p.length; } }

@@ -80,6 +80,7 @@ os.makedirs(BOOKS_DIR, exist_ok=True)
 os.makedirs(MEDIA_DIR, exist_ok=True)
 LOCK = WA._BRIDGE_LOCK
 GEMINI_TTS_COOLDOWN_UNTIL = 0.0
+_TTS_CACHE = {}
 
 # Provider Circuit Breaker + Live Price/Market Cache
 _PROVIDER_COOLDOWN = {}
@@ -3960,30 +3961,15 @@ class GetaHandler(BaseHTTPRequestHandler):
         if req_voice not in allowed_voices:
             req_voice = "Aoede"
 
-        # 0) FAST Persian Edge Neural TTS first (fa-IR, ~sub-second first audio on Vercel;
-        #    Gemini TTS below was the slow path that made Live feel broken).
-        if tl == "fa":
-            try:
-                import asyncio as _aio
-                import edge_tts as _edge
-                _ev = "fa-IR-DilaraNeural" if req_voice in ("Aoede", "Kore", "Zephyr", "Leda") else "fa-IR-FaridNeural"
-                async def _edge_synth():
-                    _buf = bytearray()
-                    _comm = _edge.Communicate(text[:600], _ev, rate="+14%")
-                    async for _ch in _comm.stream():
-                        if _ch.get("type") == "audio":
-                            _buf.extend(_ch["data"])
-                    return bytes(_buf)
-                _loop = _aio.new_event_loop()
-                try:
-                    _mp3 = _loop.run_until_complete(_aio.wait_for(_edge_synth(), timeout=7))
-                finally:
-                    _loop.close()
-                if _mp3 and len(_mp3) > 800:
-                    return self._send_json(200, {"ok": True, "mime": "audio/mpeg",
-                        "data": base64.b64encode(_mp3).decode("ascii"), "engine": "edge-fa"})
-            except Exception as _ee:
-                print("[Geta TTS] Edge fa err, falling back to Gemini:", _ee, flush=True)
+        # Quality first: SAME Gemini neural voice as the speaker button under
+        # normal messages. Microsoft Edge fa-IR was removed from this path --
+        # it sounded robotic in Live. Speed comes from sentence-level
+        # prefetching on the client, not from a worse voice.
+        _tts_cache_key = (req_voice, text[:750])
+        _cached = _TTS_CACHE.get(_tts_cache_key)
+        if _cached:
+            return self._send_json(200, {"ok": True, "mime": _cached[0],
+                "data": _cached[1], "engine": "gemini-tts-cache"})
 
         # 1) Gemini Neural TTS (supports natural Tehran Persian & English!)
         tts_prompt = (
@@ -4032,6 +4018,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                                 wf.setframerate(sr)
                                 wf.writeframes(raw_audio)
                             wav_b64 = base64.b64encode(wbuf.getvalue()).decode("ascii")
+                            _TTS_CACHE[_tts_cache_key] = ("audio/wav", wav_b64)
                             return self._send_json(200, {"ok": True, "mime": "audio/wav", "data": wav_b64, "engine": "gemini-tts"})
                         return self._send_json(200, {"ok": True, "mime": mime_raw, "data": b64_pcm, "engine": "gemini-tts"})
             except Exception as e:
