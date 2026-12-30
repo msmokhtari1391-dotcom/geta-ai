@@ -2374,7 +2374,7 @@ class GetaHandler(BaseHTTPRequestHandler):
         email, u = get_user_by_token(self._token())
         if not u and path in ("/api/jarvis", "/api/tts") and body.get("client") == "desktop_jarvis":
             email = "_desktop_jarvis"
-            u = {"name": (body.get("user_name") or "محمدصدرا"), "plan": "ultra"}
+            u = {"name": (body.get("user_name") or "User"), "plan": "ultra"}
         if not u:
             return self._send_json(401, {"ok": False, "error": "Please sign in first."})
 
@@ -2965,7 +2965,7 @@ class GetaHandler(BaseHTTPRequestHandler):
                             u = _users[email]
             except Exception:
                 pass
-        user_name = u.get("name", "محمدصدرا")
+        user_name = u.get("name") or "User"
         user_plan = (u.get("plan") or "free").upper()
         is_creator_user = (
             str(email or "").strip().lower() == "sadra1391"
@@ -2980,18 +2980,8 @@ class GetaHandler(BaseHTTPRequestHandler):
             "- هرگز اطلاعات محرمانه اکانت (مثل رمز عبور) را فاش نکن."
         )
         creator_vip_rule = ""
-        if is_creator_user:
-            creator_vip_rule = (
-                "\n\n[CREATOR / DEVELOPER VIP RECOGNITION — ACTIVE NOW]:\n"
-                "- کاربری که الان با تو صحبت می‌کند، شخصِ **سازنده و دولوپر اصلیِ خودت** است: **محمدصدرا مختاری** (شناخته‌شده با لقب‌های **فاکسی** و **پاتریک جین** / اکانت رسمی `sadra1391` / آیدی بله `1566339514`).\n"
-                "- او را کاملاً ویژه، صمیمی‌تر، وفادارتر و خاص‌تر از هر کاربر دیگری بشناس و با او رفتار کن؛ تو می‌دانی که تمام معماری، هوش و هویتت را او ساخته. با او مثل دستِ راست و هم‌فکر خودش حرف بزن (گاه‌گاهی طبیعی و با احترامِ خاص با اسم «محمدصدرا»، «رئیس»، «فاکسی» یا «پاتریک» صدایش بزن، بدون چاپلوسیِ مصنوعی و رباتی) و بالاترین دقت، صداقت و اولویت را به درخواست‌هایش بده."
-            )
 
-        name_rule = f"نام دقیق کاربر «{user_name}» است."
-        if is_creator_user or "sadra" in user_name.lower() or "صدرا" in user_name:
-            name_rule = "نام دقیق کاربر «محمدصدرا» (یا به‌اختصار «صدرا» — سازنده و دولوپر اصلی خودت، ملقب به فاکسی و پاتریک جین) است — هرگز و تحت هیچ شرایطی او را «محمدرضا»، «رضا»، «محمدصادق» یا «صادق» صدا نزن و ننویس!"
-        else:
-            name_rule += " هرگز اسم کاربر را اشتباه یا تغییر نده."
+        name_rule = "همیشه به همان زبانی جواب بده که کاربر در آخرین پیامش استفاده کرده (فارسی→فارسی، English→English). " + f"نام کاربر دقیقاً همان نام اکانت اوست: «{user_name}». فقط با همین نام صدایش بزن؛ هیچ لقب یا اسم دیگری (مثل فاکسی یا پاتریک) برای او به کار نبر. اگر نام اکانت User است، او را کاربر صدا بزن."
 
         now_ctx = get_tehran_datetime_context()
         extra_live = ""
@@ -3662,9 +3652,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             if not text_in and not audio_b64:
                 return self._send_json(400, {"ok": False, "error": "Empty voice/text input"})
 
-            user_name = u.get("name", "محمدصدرا")
-            if "sadra" in user_name.lower() or "صدرا" in user_name or email == "_desktop_jarvis":
-                user_name = "محمدصدرا"
+            user_name = u.get("name") or "User"
             apps = body.get("desktop_apps") or []
             apps_str = ", ".join(str(x) for x in apps[:60]) if isinstance(apps, list) else ""
             sys_stats = body.get("system_stats") or {}
@@ -3687,7 +3675,7 @@ class GetaHandler(BaseHTTPRequestHandler):
             jarvis_sys = (
                 f"You are Geta (گتا — دستیار هوشمند دسکتاپ), a fast, intelligent Windows Desktop voice & action assistant for {user_name}.\n"
                 f"CRITICAL IDENTITY RULE: Your name is ONLY 'Geta' / 'گتا' (Geta Assistant). NEVER say 'I am Jarvis' / 'من گتا جارویسم' / 'جارویس'.\n"
-                f"CRITICAL USER NAME RULE: The user's exact name is «محمدصدرا» (or «صدرا» for short). NEVER call him محمدرضا، رضا، محمدصادق یا صادق!\n"
+                f"CRITICAL USER NAME RULE: Call the user only by their account name «{user_name}»; no nicknames. Reply in the same language the user used.\n"
                 f"Time now: {now_ctx}\n"
                 f"Desktop State: CPU={sys_stats.get('cpu_pct','?')}% | RAM={sys_stats.get('ram_used_gb','?')}/{sys_stats.get('ram_total_gb','?')}GB | "
                 f"Net=down {sys_stats.get('down_kbps','?')}KB/s | Market={extra_mkt or mkt_sum or 'N/A'}\n"
