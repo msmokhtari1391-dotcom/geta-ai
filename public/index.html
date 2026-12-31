@@ -6999,7 +6999,7 @@ window.addEventListener("DOMContentLoaded", init);
     W=window.innerWidth; H=window.innerHeight;
     cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);
     ctx.setTransform(dpr,0,0,dpr,0,0);
-    var n=Math.max(55,Math.min(150,Math.round(W*H/11000)));
+    var n=Math.max(90,Math.min(170,Math.round(W*H/6500)));
     flakes=[];
     for(var i=0;i<n;i++) flakes.push(spawn(true));
   }
